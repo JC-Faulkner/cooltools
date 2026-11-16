@@ -9,7 +9,8 @@ release** and is not published to PyPI.
 
 See [release notes](RELEASE_NOTES.md), [compatibility and benchmarks](LOCAL_CHANGES.md),
 and [compartment API and validation](COMPARTMENT_UPGRADE.md). The upstream MIT
-[license](LICENSE), authorship and commit history are retained.
+[license](LICENSE) and authorship are retained; upstream history is linked through
+the exact v0.7.1 base above. This standalone repository imports a source snapshot.
 
 
 <img src="https://github.com/open2c/cooltools/blob/master/docs/figs/cooltools-logo-futura.png" width=15%> 

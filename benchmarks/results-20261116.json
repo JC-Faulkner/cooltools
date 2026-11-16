@@ -1,0 +1,224 @@
+{
+  "reports": [
+    {
+      "case": "insulation",
+      "cooltools": "0.7.1",
+      "cooler": "0.10.4",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "bins": 2000,
+        "window_bins": 50,
+        "pixels": 77537,
+        "chunksize": 25000
+      },
+      "seconds": [
+        2.0158046579454094,
+        1.9348806430352852,
+        1.9436824059812352
+      ],
+      "median_seconds": 1.9436824059812352,
+      "peak_rss_mib": 333.79296875,
+      "warmup_excluded": true
+    },
+    {
+      "case": "insulation",
+      "cooltools": "0.7.1+chen.cfizz.1",
+      "cooler": "0.12.1",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "bins": 2000,
+        "window_bins": 50,
+        "pixels": 77537,
+        "chunksize": 25000
+      },
+      "seconds": [
+        0.012177478056401014,
+        0.011470423080027103,
+        0.011448642006143928
+      ],
+      "median_seconds": 0.011470423080027103,
+      "peak_rss_mib": 380.48046875,
+      "warmup_excluded": true
+    },
+    {
+      "case": "pileup",
+      "cooltools": "0.7.1",
+      "cooler": "0.10.4",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "features": 6000,
+        "snippet_width": 61,
+        "regions": 8,
+        "scope": "stack extraction and assembly, excludes cooler I/O"
+      },
+      "seconds": [
+        0.2211005239514634,
+        0.1801895520184189,
+        0.17611782695166767
+      ],
+      "median_seconds": 0.1801895520184189,
+      "peak_rss_mib": 691.6015625,
+      "warmup_excluded": true
+    },
+    {
+      "case": "pileup",
+      "cooltools": "0.7.1+chen.cfizz.1",
+      "cooler": "0.12.1",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "features": 6000,
+        "snippet_width": 61,
+        "regions": 8,
+        "scope": "stack extraction and assembly, excludes cooler I/O"
+      },
+      "seconds": [
+        0.09238089399877936,
+        0.0839076800039038,
+        0.08823693008162081
+      ],
+      "median_seconds": 0.08823693008162081,
+      "peak_rss_mib": 476.6875,
+      "warmup_excluded": true
+    },
+    {
+      "case": "compartment",
+      "cooltools": "0.7.1",
+      "cooler": "0.10.4",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "bins": 2400,
+        "eigenvectors": 3,
+        "clip_percentile": 99.9
+      },
+      "seconds": [
+        1.9691502340137959,
+        1.7828787200851366,
+        1.891844923957251
+      ],
+      "median_seconds": 1.891844923957251,
+      "peak_rss_mib": 637.44140625,
+      "warmup_excluded": true
+    },
+    {
+      "case": "compartment",
+      "cooltools": "0.7.1+chen.cfizz.1",
+      "cooler": "0.12.1",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "bins": 2400,
+        "eigenvectors": 3,
+        "clip_percentile": 99.9
+      },
+      "seconds": [
+        1.77211860998068,
+        1.8492021990241483,
+        1.9101437160279602
+      ],
+      "median_seconds": 1.8492021990241483,
+      "peak_rss_mib": 636.859375,
+      "warmup_excluded": true
+    },
+    {
+      "case": "insulation_pipeline",
+      "cooltools": "0.7.1",
+      "cooler": "0.10.4",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "input": "tests/data/CN.mm9.1000kb.cool",
+        "bins": 2666,
+        "windows_bp": [
+          10000000,
+          20000000
+        ],
+        "nproc": 1,
+        "scope": "HDF5 reads, insulation scores and boundary calls"
+      },
+      "seconds": [
+        1.849282126990147,
+        1.9309204559540376,
+        1.888837822014466
+      ],
+      "median_seconds": 1.888837822014466,
+      "peak_rss_mib": 306.68359375,
+      "warmup_excluded": true
+    },
+    {
+      "case": "insulation_pipeline",
+      "cooltools": "0.7.1+chen.cfizz.1",
+      "cooler": "0.12.1",
+      "numpy": "1.26.4",
+      "pandas": "3.0.6",
+      "parameters": {
+        "input": "tests/data/CN.mm9.1000kb.cool",
+        "bins": 2666,
+        "windows_bp": [
+          10000000,
+          20000000
+        ],
+        "nproc": 1,
+        "scope": "HDF5 reads, insulation scores and boundary calls"
+      },
+      "seconds": [
+        0.7005966189317405,
+        0.7112468420527875,
+        0.690931549994275
+      ],
+      "median_seconds": 0.7005966189317405,
+      "peak_rss_mib": 345.4453125,
+      "warmup_excluded": true
+    }
+  ],
+  "numerical_comparison": [
+    {
+      "case": "insulation",
+      "arrays": 4,
+      "max_absolute_errors": [
+        5.10702591327572e-15,
+        0.0,
+        3.979039320256561e-13,
+        0.0
+      ],
+      "rtol": 1e-09,
+      "atol": 1e-10,
+      "passed": true
+    },
+    {
+      "case": "pileup",
+      "arrays": 1,
+      "max_absolute_errors": [
+        0.0
+      ],
+      "rtol": 1e-09,
+      "atol": 1e-10,
+      "passed": true
+    },
+    {
+      "case": "compartment",
+      "arrays": 2,
+      "max_absolute_errors": [
+        6.394884621840902e-14,
+        8.403694407022044e-14
+      ],
+      "rtol": 1e-09,
+      "atol": 1e-10,
+      "passed": true
+    },
+    {
+      "case": "insulation_pipeline",
+      "arrays": 1,
+      "max_absolute_errors": [
+        6.900729987435739e-15
+      ],
+      "rtol": 1e-09,
+      "atol": 1e-10,
+      "passed": true
+    }
+  ]
+}

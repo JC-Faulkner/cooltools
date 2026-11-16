@@ -1,0 +1,29 @@
+include CHANGELOG.md
+include README.md
+include RELEASE_NOTES.md
+include LICENSE
+include requirements.txt
+include requirements-dev.txt
+include environment.yml
+include LOCAL_CHANGES.md
+include COMPARTMENT_UPGRADE.md
+include constraints-cfizz.txt
+recursive-include benchmarks *.py
+recursive-include benchmarks *.json
+
+include cooltools/lib/_numutils.pyx
+graft tests
+exclude tests/data/*test_sampled.cool
+exclude tests/data/test_coverage.cool
+graft docs
+prune docs/_build
+prune docs/_static
+prune docs/_templates
+
+global-exclude __pycache__/*
+global-exclude *.so
+global-exclude *.pyd
+global-exclude *.pyc
+global-exclude .git*
+global-exclude .deps/*
+global-exclude .DS_Store

@@ -1,0 +1,251 @@
+{
+  "baseline": "previous local cooltools 0.8.0 + cooler 0.12.1",
+  "candidate": "compartment revision of local cooltools 0.8.0 + cooler 0.12.1",
+  "threads": 1,
+  "warm_jit": true,
+  "performance": [
+    {
+      "data": "real",
+      "resolution": 100000,
+      "backend": "legacy",
+      "runs": 1,
+      "seconds": 0.08132818690501153,
+      "peak_rss_mib": 378.89453125
+    },
+    {
+      "data": "real",
+      "resolution": 100000,
+      "backend": "dense",
+      "runs": 1,
+      "seconds": 0.0908339039888233,
+      "peak_rss_mib": 367.5
+    },
+    {
+      "data": "real",
+      "resolution": 100000,
+      "backend": "sparse",
+      "runs": 1,
+      "seconds": 0.09332225297112018,
+      "peak_rss_mib": 369.6171875
+    },
+    {
+      "data": "real",
+      "resolution": 25000,
+      "backend": "legacy",
+      "runs": 1,
+      "seconds": 0.1364968690322712,
+      "peak_rss_mib": 406.27734375
+    },
+    {
+      "data": "real",
+      "resolution": 25000,
+      "backend": "dense",
+      "runs": 1,
+      "seconds": 0.15415412501897663,
+      "peak_rss_mib": 386.078125
+    },
+    {
+      "data": "real",
+      "resolution": 25000,
+      "backend": "sparse",
+      "runs": 1,
+      "seconds": 0.15074189705774188,
+      "peak_rss_mib": 392.36328125
+    },
+    {
+      "data": "synthetic",
+      "resolution": 100000,
+      "backend": "legacy",
+      "runs": 2,
+      "seconds": 0.5962635620380752,
+      "peak_rss_mib": 589.923828125
+    },
+    {
+      "data": "synthetic",
+      "resolution": 100000,
+      "backend": "dense",
+      "runs": 2,
+      "seconds": 0.5099454945302568,
+      "peak_rss_mib": 505.07421875
+    },
+    {
+      "data": "synthetic",
+      "resolution": 100000,
+      "backend": "sparse",
+      "runs": 2,
+      "seconds": 0.6155166359967552,
+      "peak_rss_mib": 592.767578125
+    },
+    {
+      "data": "synthetic",
+      "resolution": 25000,
+      "backend": "legacy",
+      "runs": 2,
+      "seconds": 12.54017610650044,
+      "peak_rss_mib": 3401.638671875
+    },
+    {
+      "data": "synthetic",
+      "resolution": 25000,
+      "backend": "dense",
+      "runs": 2,
+      "seconds": 8.97324961196864,
+      "peak_rss_mib": 1928.833984375
+    },
+    {
+      "data": "synthetic",
+      "resolution": 25000,
+      "backend": "sparse",
+      "runs": 2,
+      "seconds": 1.6036105149541982,
+      "peak_rss_mib": 835.9140625
+    }
+  ],
+  "numerical": [
+    {
+      "data": "real",
+      "resolution": 100000,
+      "backend": "dense",
+      "eigenvalues_max_abs_error": 1.2789769243681803e-13,
+      "vectors_max_abs_error": 3.9968028886505635e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "real",
+      "resolution": 100000,
+      "backend": "sparse",
+      "eigenvalues_max_abs_error": 1.7053025658242404e-13,
+      "vectors_max_abs_error": 4.440892098500626e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "real",
+      "resolution": 25000,
+      "backend": "dense",
+      "eigenvalues_max_abs_error": 2.2737367544323206e-13,
+      "vectors_max_abs_error": 7.216449660063518e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "real",
+      "resolution": 25000,
+      "backend": "sparse",
+      "eigenvalues_max_abs_error": 4.547473508864641e-13,
+      "vectors_max_abs_error": 9.547918011776346e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "synthetic",
+      "resolution": 100000,
+      "backend": "dense",
+      "eigenvalues_max_abs_error": 6.821210263296962e-13,
+      "vectors_max_abs_error": 3.219646771412954e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "synthetic",
+      "resolution": 100000,
+      "backend": "sparse",
+      "eigenvalues_max_abs_error": 9.094947017729282e-13,
+      "vectors_max_abs_error": 8.1601392309949e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "synthetic",
+      "resolution": 25000,
+      "backend": "dense",
+      "eigenvalues_max_abs_error": 1.8189894035458565e-12,
+      "vectors_max_abs_error": 8.493206138382448e-15,
+      "nan_mask_identical": true
+    },
+    {
+      "data": "synthetic",
+      "resolution": 25000,
+      "backend": "sparse",
+      "eigenvalues_max_abs_error": 4.547473508864641e-12,
+      "vectors_max_abs_error": 1.709743457922741e-14,
+      "nan_mask_identical": true
+    }
+  ],
+  "biological_accuracy_claim": false,
+  "synthetic_truth": {
+    "n_25kb_bins": 8000,
+    "accuracy_25kb": 1.0,
+    "accuracy_100kb_expanded_to_25kb": 0.9625,
+    "note": "Planted synthetic state, same sampled counts exactly coarsened; not biological ground truth or independent replicates."
+  },
+  "real_25000": {
+    "qc": [
+      {
+        "backend": "dense",
+        "n_bins": 800,
+        "n_valid_bins": 727,
+        "n_supported_bins": 727,
+        "median_nonzero_partners": 274.0,
+        "min_bin_contacts": 0,
+        "solver_residual_max": 1.0604645743107977e-15,
+        "leading_abs_gap": 0.2478624988921192,
+        "E1_phasing_n": 727,
+        "E1_phasing_spearman": 0.2412191134577423,
+        "E2_phasing_n": 727,
+        "E2_phasing_spearman": 0.1244698894655669,
+        "chrom": "chr1",
+        "start": 0,
+        "end": 20000000,
+        "name": "chr1",
+        "phasing_status": "phased",
+        "best_phasing_component": "E1",
+        "best_phasing_not_E1": false
+      }
+    ],
+    "statistics": {
+      "n_A_bins": 490,
+      "n_B_bins": 237,
+      "n_unassigned_bins": 73,
+      "pct_A": 61.25,
+      "pct_B": 29.625,
+      "strength_A": 1.2827437680138305,
+      "strength_B": 1.9601939095787602
+    }
+  },
+  "real_100000": {
+    "qc": [
+      {
+        "backend": "dense",
+        "n_bins": 200,
+        "n_valid_bins": 184,
+        "n_supported_bins": 184,
+        "median_nonzero_partners": 167.0,
+        "min_bin_contacts": 0,
+        "solver_residual_max": 1.7824941118917937e-15,
+        "leading_abs_gap": 0.3108271259069987,
+        "E1_phasing_n": 184,
+        "E1_phasing_spearman": 0.2580167296029703,
+        "E2_phasing_n": 184,
+        "E2_phasing_spearman": 0.1092726538078057,
+        "chrom": "chr1",
+        "start": 0,
+        "end": 20000000,
+        "name": "chr1",
+        "phasing_status": "phased",
+        "best_phasing_component": "E1",
+        "best_phasing_not_E1": false
+      }
+    ],
+    "statistics": {
+      "n_A_bins": 126,
+      "n_B_bins": 58,
+      "n_unassigned_bins": 16,
+      "pct_A": 63.0,
+      "pct_B": 29.0,
+      "strength_A": 1.3270121791754184,
+      "strength_B": 1.8168583099479334
+    }
+  },
+  "real_cross_resolution": {
+    "complete_shared_100kb_bins": 177,
+    "spearman_aggregated25kb_vs100kb": 0.9821917037447414,
+    "sign_agreement": 0.9943502824858758,
+    "note": "HFF hg38 chr1:0-20Mb subset independently balanced at each resolution; orientation by matched reference GC."
+  }
+}

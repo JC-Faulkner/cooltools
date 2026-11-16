@@ -1,0 +1,17 @@
+# Tested with CPython 3.12.15 on Linux x86_64.
+# Install the local cooltools wheel separately; it is not a PyPI release.
+numpy==1.26.4
+pandas==3.0.6
+scipy==1.17.1
+numba==0.68.0
+llvmlite==0.50.0
+h5py==3.16.0
+cooler==0.12.1
+bioframe==0.8.0
+matplotlib==3.11.2
+scikit-learn==1.9.1
+scikit-image==0.26.0
+multiprocess==0.70.19
+click==8.4.2
+joblib==1.5.3
+cython==3.3.0
