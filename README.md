@@ -1,0 +1,105 @@
+# cooltools: enabling high-resolution Hi-C analysis in Python
+
+This repository contains **cooltools 0.8.0, the JC-Faulkner/cfizz derivative** of
+[Open2C cooltools 0.7.1](https://github.com/open2c/cooltools/tree/v0.7.1).
+It adds cooler 0.12.1 and pandas 3 compatibility, faster insulation and pileup
+implementations, and sparse compartment computation with numerical diagnostics.
+The version number identifies this derivative; it is **not an official Open2C
+release** and is not published to PyPI.
+
+See [release notes](RELEASE_NOTES.md), [compatibility and benchmarks](LOCAL_CHANGES.md),
+and [compartment API and validation](COMPARTMENT_UPGRADE.md). The upstream MIT
+[license](LICENSE), authorship and commit history are retained.
+
+
+<img src="https://github.com/open2c/cooltools/blob/master/docs/figs/cooltools-logo-futura.png" width=15%> 
+
+[![Pytest](https://github.com/JC-Faulkner/cooltools/actions/workflows/pytest.yml/badge.svg)](https://github.com/JC-Faulkner/cooltools/actions/workflows/pytest.yml)
+[![Documentation Status](https://readthedocs.org/projects/cooltools/badge/?version=latest)](https://cooltools.readthedocs.io/en/latest/?badge=latest)
+[![DOI](https://zenodo.org/badge/82413481.svg)](https://zenodo.org/badge/latestdoi/82413481)
+
+> tools for your .cools
+
+Chromosome conformation capture technologies reveal the incredible complexity of genome folding. A growing number of labs and multiple consortia, including the 4D Nucleome, the International Nucleome Consortium, and ENCODE, are generating higher-resolution datasets to probe genome architecture across cell states, types, and organisms. Larger datasets increase the challenges at each step of computational analysis, from storage, to memory, to researchers’ time. The recently-introduced [***cooler***](https://github.com/open2c/cooler/tree/master/cooler) format readily handles storage of high-resolution datasets via a sparse data model.
+
+***cooltools*** leverages this format to enable flexible and reproducible analysis of high-resolution data. ***cooltools*** provides a suite of computational tools with a paired python API and command line access, which facilitates workflows either on high-performance computing clusters or via custom analysis notebooks. As part of the [***Open2C*** ecosystem](https://open2c.github.io/), ***cooltools*** also provides detailed introductions to key concepts in Hi-C-data analysis with interactive notebook documentation. For more information, see the [preprint](https://doi.org/10.1101/2022.10.31.514564): https://doi.org/10.1101/2022.10.31.514564.
+
+## Requirements
+
+The following are required before installing cooltools:
+
+* Python 3.9–3.12 (validated on CPython 3.12.15, Linux x86_64)
+* NumPy `>=1.26,<2`; Cython and a C compiler for a source build
+* cooler `>=0.10.4,<0.13` (tested with 0.10.4 and 0.12.1)
+
+## Installation
+
+Use a dedicated environment and install from this repository:
+
+```bash
+git clone https://github.com/JC-Faulkner/cooltools.git
+cd cooltools
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -c constraints-cfizz.txt .
+python -m pip check
+cooltools --version
+```
+
+The constraints file records the tested Python 3.12 dependency set. Other
+supported Python versions use the ranges in [requirements.txt](requirements.txt)
+and require separate validation. `pip install cooltools` without a source path
+installs the upstream PyPI package, not this derivative. For reproducible use,
+check out the desired commit before building.
+
+To test an installed build, run from outside the checkout (replace `/path/to`
+with the clone's absolute parent directory):
+
+```bash
+python -m pip install pytest
+cd /tmp
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 MPLBACKEND=Agg \
+python -m pytest -q -o addopts= --import-mode=importlib /path/to/cooltools/tests
+```
+
+
+## Documentation and Tutorials
+
+The following links describe upstream cooltools. Derivative-specific changes
+are documented in the local release notes linked above.
+Upstream documentation: https://cooltools.readthedocs.io/en/latest/.
+
+Cooltools offers a number of tutorials using the [Open2c code ecosystem](https://github.com/open2c/). For users who are new to Hi-C analysis, we recommend going through example notebooks in the following order:
+
+- [Visualization](https://cooltools.readthedocs.io/en/latest/notebooks/viz.html): how to load and visualize Hi-C data stored in coolers.
+- [Contacts vs Distance](https://cooltools.readthedocs.io/en/latest/notebooks/contacts_vs_distance.html):  how to calculate contact frequency as a function of genomic distance, the most prominent feature in Hi-C maps.
+- [Compartments and Saddles](https://cooltools.readthedocs.io/en/latest/notebooks/compartments_and_saddles.html):  how to extract eigenvectors and create saddleplots reflecting A/B compartments.
+- [Insulation and Boundaries](https://cooltools.readthedocs.io/en/latest/notebooks/insulation_and_boundaries.html):  how to extract insulation profiles and call boundaries using insulation profile minima.
+- [Pileups and Average Patterns](https://cooltools.readthedocs.io/en/latest/notebooks/pileup_CTCF.html): how to create avearge maps around genomic features like CTCF.
+
+For users interested in running analyses from the commmand line:
+- [Command line interface](https://cooltools.readthedocs.io/en/latest/notebooks/command_line_interface.html): how to use the cooltools CLI.
+
+Note that these notebooks currently focus on mammalian interphase Hi-C analysis, but are readily extendible to other organisms and cellular contexts. To clone notebooks for interactive analysis, visit https://github.com/open2c/open2c_examples. Docs for cooltools are built directly from these notebooks.
+
+## Contributing
+Cooltools welcomes contributions. The guiding principles for tools are that they are (i) as simple as possible, (ii) as interpretable as possible, (iii) should not involve visualization. The following applies for contributing new functionality to cooltools.
+
+New functionality should:
+- clearly define the problem 
+- discuss alternative solutions
+- provide a separate example (provided as a gist/notebook/etc) explaining its use cases on multiple datasets.
+- be compatible with the latest versions of cooler and cooltools (e.g. should be able to be run on any cooler generated by the latest version of cooler)
+
+New functionality should either:
+- generalize or extend existing tool without impairing user experience, and be submitted as PR to the relevant tool
+- or extract a distinct feature of genome organization, and be submitted as pull request to the sandbox
+
+Vignettes, using existing tools in new ways, should be submitted as pull requests to open2c_vignettes as a distinct jupyter notebook, rather than to cooltools sandbox. The bar for contributions to this repository is minimal. We recommend each vignette to include package version information, and raise an error for other versions. If it makes sense, the example data available for download using cooltools can be used to allow an easy way to try out the analysis. Otherwise, the source of data can be specified for others to obtain it.
+
+Practical aspects for contributing can be found in the guide [here](https://github.com/open2c/cooltools/blob/master/CONTRIBUTING.md).
+
+## Citing `cooltools`
+
+Open2C*, Nezar Abdennur*, Sameer Abraham, Geoffrey Fudenberg*, Ilya M. Flyamer*, Aleksandra A. Galitsyna*, Anton Goloborodko*, Maxim Imakaev, Betul A. Oksuz, and Sergey V. Venev*. “Cooltools: Enabling High-Resolution Hi-C Analysis in Python.” bioRxiv, November 1, 2022. https://doi.org/10.1101/2022.10.31.514564.
