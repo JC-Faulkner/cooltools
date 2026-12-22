@@ -8,9 +8,15 @@ The version number identifies this derivative; it is **not an official Open2C
 release** and is not published to PyPI.
 
 See [release notes](RELEASE_NOTES.md), [compatibility and benchmarks](LOCAL_CHANGES.md),
-and [compartment API and validation](COMPARTMENT_UPGRADE.md). The upstream MIT
-[license](LICENSE) and authorship are retained; upstream history is linked through
-the exact v0.7.1 base above. This standalone repository imports a source snapshot.
+and [compartment API and validation](COMPARTMENT_UPGRADE.md). This repository imports a source snapshot
+from the v0.7.1 base linked above.
+
+## Licensing
+
+Open2C's code and documentation retain their original [MIT license](LICENSE)
+and attribution. Junfan Chen's original additions and modifications in this
+derivative are covered by [MITNC-1.0](LICENSE-MITNC). Copies previously
+released under MIT remain available under those terms.
 
 
 <img src="https://github.com/open2c/cooltools/blob/master/docs/figs/cooltools-logo-futura.png" width=15%> 
