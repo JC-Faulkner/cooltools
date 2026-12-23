@@ -54,16 +54,18 @@ eigensolver and its O(N²) storage remain.
 
 ## Build and reproduce
 
-The compiled wheel targets this Linux x86_64, CPython 3.12 environment and the
-NumPy 1.26 ABI. Both build and runtime requirements constrain NumPy to
-`>=1.26,<2`; cooler is constrained to `>=0.10.4,<0.13`. Tested endpoints are
-0.10.4 and 0.12.1, not every version in that interval. Other current dependencies
-include pandas 3.0.6, SciPy 1.17.1, Numba 0.68.0, and h5py 3.16.0.
+The compiled extension now builds with NumPy 2 headers and Cython 3.
+The runtime accepts NumPy `>=1.26,<3` and cooler `>=0.10.4,<0.13`.
+The cfizz integration checks use the same Linux x86-64 CPython 3.12 wheel
+with NumPy 1.26.4 and 2.5.2, cooler 0.12.1, pandas 3.0.6 and SciPy 1.17.1.
+An older wheel compiled against NumPy 1.x must be rebuilt for NumPy 2.
 
-From a prepared environment with NumPy 1.26, Cython, setuptools and a C compiler:
+Use the default isolated build and a C compiler. The constraints file selects
+the original cfizz runtime after the build.
 
 ```bash
-python -m pip wheel --no-deps --no-build-isolation --wheel-dir dist .
+python -m pip wheel --no-deps --wheel-dir dist .
+python -m pip install -c constraints-cfizz.txt dist/cooltools-0.8.0-*.whl
 ```
 
 Test the installed wheel from outside this source directory to avoid importing
@@ -104,8 +106,8 @@ in the maintainer's local archive. Portable benchmark summaries are included in
 The official 0.7.1 baseline with cooler 0.10.4 had 47 passing and 18 failing
 upstream tests in this modern dependency environment before these patches.
 
-This derivative is distributed through its GitHub repository. NumPy 2 and future
-cooler versions require separate builds and validation. Internal Cooler indexing
+This derivative is distributed through its GitHub repository. Future cooler
+versions require separate validation. Internal Cooler indexing
 helpers still exist in this upstream code and need rechecking on future upgrades.
 The historical `sandbox/cool2cworld.py` attribute read is migrated, but its missing
 upstream `fastsavetxt` dependency remains outside the supported cfizz workflow.
@@ -140,9 +142,9 @@ so upgrading the primary cfizz environment cannot change the baseline.
 
 ## Installing local 0.8.0 in the current environment
 
-The validated cfizz environment uses Conda-managed cooler 0.12.1 and pip-managed
-cooltools. NumPy remains 1.26.4
-for the compiled extensions used by cooltools, pairtools and this environment.
+The original cfizz environment uses Conda-managed cooler 0.12.1 and pip-managed
+cooltools. It keeps NumPy 1.26.4 for compatibility with other extensions,
+including the installed pairtools build.
 Build a wheel using the command above. In a prepared CPython 3.12 Linux x86_64
 environment, install the resulting wheel:
 

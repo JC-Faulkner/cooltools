@@ -52,8 +52,8 @@ def get_requirements(path):
 
 
 setup_requires = [
-    "cython",
-    "numpy>=1.26,<2",
+    "cython>=3",
+    "numpy>=2,<3",
 ]
 
 
@@ -90,7 +90,7 @@ setup(
     },
     zip_safe=False,
     classifiers=[s.strip() for s in classifiers.split("\n") if s],
-    python_requires=">=3.9,<3.13",  # NumPy 1.26 ABI used by this local build
+    python_requires=">=3.9,<3.13",
     packages=packages,
     ext_modules=cythonize(extensions),
     include_dirs=[np.get_include()],

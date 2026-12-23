@@ -1,5 +1,11 @@
 # Release notes
 
+## Local cfizz 0.8.0 build update (2026-12-23)
+
+* Build the Cython extension with NumPy 2 headers and support NumPy 1.26 and 2.x
+  at runtime. The derivative keeps version 0.8.0. Rebuild any old wheel before
+  moving a NumPy 1.x environment to NumPy 2.
+
 ## Local cfizz 0.8.0 (2026-11-16)
 
 Local derivative of upstream 0.7.1. See [LOCAL_CHANGES.md](LOCAL_CHANGES.md)

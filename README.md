@@ -36,7 +36,7 @@ Chromosome conformation capture technologies reveal the incredible complexity of
 The following are required before installing cooltools:
 
 * Python 3.9–3.12 (validated on CPython 3.12.15, Linux x86_64)
-* NumPy `>=1.26,<2`; Cython and a C compiler for a source build
+* NumPy `>=1.26,<3` at runtime. Source builds use NumPy 2 headers, Cython 3 or later and a C compiler.
 * cooler `>=0.10.4,<0.13` (tested with 0.10.4 and 0.12.1)
 
 ## Installation
@@ -54,7 +54,10 @@ python -m pip check
 cooltools --version
 ```
 
-The constraints file records the tested Python 3.12 dependency set. Other
+The constraints file selects the NumPy 1.26.4 runtime. For NumPy 2.5.2 on
+Python 3.12, use `python -m pip install "numpy==2.5.2" .` in a fresh environment.
+Build isolation selects NumPy 2 headers in both cases. Rebuild any older 0.8.0
+wheel compiled against NumPy 1.x before switching to NumPy 2. Other
 supported Python versions use the ranges in [requirements.txt](requirements.txt)
 and require separate validation. `pip install cooltools` without a source path
 installs the upstream PyPI package, not this derivative. For reproducible use,

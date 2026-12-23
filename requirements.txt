@@ -6,7 +6,7 @@ joblib
 matplotlib
 multiprocess
 numba
-numpy>=1.26,<2
+numpy>=1.26,<3
 pandas>=1.5.1
 scikit-learn>=1.1.2
 scipy

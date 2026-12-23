@@ -42,11 +42,11 @@ or evidence of improved biological classification accuracy.
 ## Installation and limitations
 
 Follow [README.md](README.md) to build and install. `constraints-cfizz.txt` records
-the tested Python 3.12 dependencies. NumPy 2, Python 3.13+, future cooler versions,
-and other platforms need separate builds and validation. A/B interpretation
+the NumPy 1.26.4 runtime for Python 3.12. Rebuild older wheels using NumPy 2
+headers and Cython 3 to use the same wheel with NumPy 1.26.4 and 2.5.2.
+Python 3.13+, future cooler versions and other platforms need separate validation. A/B interpretation
 requires a meaningful phasing track; deterministic numerical signs alone do not
 identify A and B compartments.
 
-Publication preparation changes documentation, package links and CI only; the
-validated computational code is preserved. Upstream PyPI publishing workflows
+The NumPy update changes packaging requirements and preserves the computational code. Upstream PyPI publishing workflows
 are restricted to the upstream repository and do not publish this derivative.
