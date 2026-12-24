@@ -88,7 +88,7 @@ def assign_view_paired(
     )
     features[cols_right[1:]] = features[cols_right[1:]].astype(
         int
-    )  # gets cast to float above...
+    )
     features = bioframe.assign_view(
         features,
         view_df,
@@ -213,7 +213,7 @@ def assign_regions(features, supports):
     region with largest overlap will be reported.
     """
 
-    index_name = features.index.name  # Store the name of index
+    index_name = features.index.name
     features = (
         features.copy()
         .reset_index()
@@ -239,7 +239,6 @@ def assign_regions(features, supports):
             .drop_duplicates(overlap_columns, keep="first")
             .sort_index()
         )
-        # Copy single column with overlapping region name:
         features["region"] = overlap["name_2"]
 
     if "chrom1" in features.columns:
@@ -264,7 +263,6 @@ def assign_regions(features, supports):
                 .drop_duplicates(overlap_columns, keep="first")
                 .sort_index()
             )
-            # Copy single column with overlapping region name:
             features[f"region{idx}"] = overlap["name_2"]
 
         # Form a single column with region names where region1 == region2, and np.nan in other cases:
@@ -273,10 +271,10 @@ def assign_regions(features, supports):
         )
         features = features.drop(
             ["region1", "region2"], axis=1
-        )  # Remove unnecessary columns
+        )
 
-    features = features.set_index("native_order")  # Restore the original index
-    features.index.name = index_name  # Restore original index title
+    features = features.set_index("native_order")
+    features.index.name = index_name
     return features
 
 

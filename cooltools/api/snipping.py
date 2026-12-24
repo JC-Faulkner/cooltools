@@ -187,31 +187,29 @@ def _extract_stack(data_select, data_snip, arg):
     support, feature_group = arg
     # return empty snippets if region is unannotated:
     if len(support) == 0:
-        if "start" in feature_group:  # on-diagonal off-region case:
+        if "start" in feature_group:
             lo = feature_group["lo"].values
             hi = feature_group["hi"].values
-            s = (hi - lo).astype(int)  # Shape of individual snips
+            s = (hi - lo).astype(int)
             assert s.max() == s.min(), "Pileup accepts only windows of the same size"
             stack = np.full((len(feature_group), s[0], s[0]), np.nan)
-        else:  # off-diagonal off-region case:
+        else:
             lo1 = feature_group["lo1"].values
             hi1 = feature_group["hi1"].values
             lo2 = feature_group["lo2"].values
             hi2 = feature_group["hi2"].values
-            s1 = (hi1 - lo1).astype(int)  # Shape of individual snips
+            s1 = (hi1 - lo1).astype(int)
             s2 = (hi2 - lo2).astype(int)
             assert s1.max() == s1.min(), "Pileup accepts only windows of the same size"
             assert s2.max() == s2.min(), "Pileup accepts only windows of the same size"
             stack = np.full((len(feature_group), s1[0], s2[0]), np.nan)
         return stack, feature_group["_rank"].values
 
-    # check if support region is on- or off-diagonal
     if isinstance(support, tuple) and len(support) == 2:
         region1, region2 = support
     else:
         region1 = region2 = support
 
-    # check if features are on- or off-diagonal
     if "start" in feature_group:
         s1 = feature_group["start"].values
         e1 = feature_group["end"].values
@@ -275,7 +273,7 @@ def _pileup(features, data_select, data_snip, map=map):
     features = features.copy()
     features["region"] = features["region"].fillna(
         ""
-    )  # fill in unanotated view regions with empty string
+    )  # Keep unassigned features in the groupby so their output rows stay aligned.
     features["_rank"] = range(len(features))
 
     cumul_stack = None
@@ -317,11 +315,9 @@ class CoolerSnipper:
             This number of short-distance diagonals is ignored, by default 2
         """
 
-        # get chromosomes from cooler, if view_df not specified:
         if view_df is None:
             view_df = make_cooler_view(clr)
         else:
-            # Make sure view_df is a proper viewframe
             try:
                 _ = is_compatible_viewframe(
                     view_df,
@@ -462,8 +458,6 @@ class CoolerSnipper:
             j0 = max(lo2, 0)
             j1 = min(hi2, n)
             snippet = np.full((dm, dn), np.nan)
-        #             snippet[pad_bottom:pad_top,
-        #                     pad_left:pad_right] = matrix[i0:i1, j0:j1].toarray()
         else:
             snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
             snippet[self._isnan1[lo1:hi1], :] = np.nan
@@ -509,11 +503,9 @@ class ObsExpSnipper:
         self.clr = clr
         self.expected = expected
         self.expected_value_col = expected_value_col
-        # get chromosomes from cooler, if view_df not specified:
         if view_df is None:
             view_df = make_cooler_view(clr)
         else:
-            # Make sure view_df is a proper viewframe
             try:
                 _ = is_compatible_viewframe(
                     view_df,
@@ -525,7 +517,6 @@ class ObsExpSnipper:
                 raise ValueError(
                     "view_df is not a valid viewframe or incompatible"
                 ) from e
-        # make sure expected is compatible
         try:
             _ = is_valid_expected(
                 expected,
@@ -673,8 +664,6 @@ class ObsExpSnipper:
             j0 = max(lo2, 0)
             j1 = min(hi2, n)
             return np.full((dm, dn), np.nan)
-        #             snippet[pad_bottom:pad_top,
-        #                     pad_left:pad_right] = matrix[i0:i1, j0:j1].toarray()
         else:
             snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
             snippet[self._isnan1[lo1:hi1], :] = np.nan
@@ -711,11 +700,9 @@ class ExpectedSnipper:
         self.clr = clr
         self.expected = expected
         self.expected_value_col = expected_value_col
-        # get chromosomes from cooler, if view_df not specified:
         if view_df is None:
             view_df = make_cooler_view(clr)
         else:
-            # Make sure view_df is a proper viewframe
             try:
                 _ = is_compatible_viewframe(
                     view_df,
@@ -727,7 +714,6 @@ class ExpectedSnipper:
                 raise ValueError(
                     "view_df is not a valid viewframe or incompatible"
                 ) from e
-        # make sure expected is compatible
         try:
             _ = is_valid_expected(
                 expected,
@@ -928,7 +914,6 @@ def pileup(
             features_df["hi2"] = (features_df["end2"] / clr.binsize).astype(int)
 
     if clr_weight_name not in [None, False]:
-        # check if cooler is balanced
         try:
             _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
         except Exception as e:
@@ -976,8 +961,6 @@ def pileup(
             )
             .astype(int)
         )
-
-    # TODO move view, expected and other checks in the user-facing functions, add tests
 
     if expected_df is None:
         snipper = CoolerSnipper(

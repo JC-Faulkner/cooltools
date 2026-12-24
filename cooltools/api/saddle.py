@@ -159,8 +159,6 @@ def _make_trans_obsexp_fetcher(
                 return expected[region1, region2]
             elif (region2, region1) in expected.keys():
                 return expected[region2, region1]
-            # .loc is the right way to get [region1,region2] value from MultiIndex df:
-            # https://pandas.pydata.org/pandas-docs/stable/advanced.html#advanced-indexing-with-hierarchical-index
             else:
                 raise KeyError(
                     "trans-exp index is missing a pair of chromosomes: "
@@ -329,7 +327,6 @@ def digitize(
     )
     digitized = digitized.astype({digitized_col: digitized_cats})
 
-    # return a 4-column digitized track
     digitized = digitized[list(track.columns[:3]) + [digitized_col]]
     return digitized, binedges
 
@@ -419,7 +416,6 @@ def saddle(
     """
 
     if type(n_bins) is int:
-        # perform digitization
         track = align_track_with_cooler(
             track,
             clr,
@@ -438,7 +434,6 @@ def saddle(
         digitized_col = digitized_track.columns[3]
 
     elif n_bins is None:
-        # assume and test if track is pre-digitized
         digitized_track = track
         digitized_col = digitized_track.columns[3]
         is_track(track.astype({digitized_col: "float"}), raise_errors=True)
@@ -461,18 +456,16 @@ def saddle(
     if view_df is None:
         view_df = view_from_track(digitized_track)
     else:
-        # Make sure view_df is a proper viewframe
         try:
             _ = is_compatible_viewframe(
                 view_df,
                 clr,
-                check_sorting=True,  # just in case
+                check_sorting=True,
                 raise_errors=True,
             )
         except Exception as e:
             raise ValueError("view_df is not a valid viewframe or incompatible") from e
 
-    # make sure provided expected is compatible
     try:
         _ = is_valid_expected(
             expected,
@@ -487,7 +480,6 @@ def saddle(
     except Exception as e:
         raise ValueError("provided expected is not compatible") from e
 
-    # check if cooler is balanced
     if clr_weight_name:
         try:
             _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
@@ -501,7 +493,6 @@ def saddle(
         digitized_reg = bioframe.select(digitized_track, reg)
         digitized_tracks[reg[view_name_col]] = digitized_reg[digitized_col]
 
-    # set "cis" or "trans" for supports (regions to iterate over) and matrix fetcher
     if contact_type == "cis":
         # only symmetric intra-chromosomal regions :
         supports = list(zip(view_df[view_name_col], view_df[view_name_col]))
@@ -649,7 +640,6 @@ def saddleplot(
     track_value_col = track.columns[3]
     track_values = track[track_value_col].values
 
-    # Digitize the track and calculate histogram
     digitized_track, binedges = digitize(track, n_bins, vrange=vrange, qrange=qrange)
     x = digitized_track[digitized_track.columns[3]].values.astype(int).copy()
     x = x[(x > -1) & (x < len(binedges) + 1)]
@@ -659,7 +649,6 @@ def saddleplot(
         lo, hi = vrange
     if qrange is not None:
         lo, hi = qrange
-        # Reset the binedges for plotting
         binedges = np.linspace(lo, hi, n_bins + 1)
 
     # Histogram and saddledata are flanked by outlier bins
@@ -670,7 +659,6 @@ def saddleplot(
         C = C[1:-1, 1:-1]
         hist = hist[1:-1]
 
-    # Layout
     if subplot_spec is not None:
         GridSpec = partial(GridSpecFromSubplotSpec, subplot_spec=subplot_spec)
     grid = {}
@@ -683,13 +671,11 @@ def saddleplot(
         hspace=0.05,
     )
 
-    # Figure
     if fig is None:
         fig_kws_default = dict(figsize=(5, 5))
         fig_kws = _merge_dict(fig_kws_default, fig_kws if fig_kws is not None else {})
         fig = plt.figure(**fig_kws)
 
-    # Heatmap
     if scale == "log":
         norm = LogNorm(vmin=vmin, vmax=vmax)
     elif scale == "linear":
@@ -705,7 +691,6 @@ def saddleplot(
     img = ax.pcolormesh(X, Y, C, norm=norm, **heatmap_kws)
     plt.gca().yaxis.set_visible(False)
 
-    # Margins
     margin_kws_default = dict(edgecolor="k", facecolor=color, linewidth=1)
     margin_kws = _merge_dict(
         margin_kws_default, margin_kws if margin_kws is not None else {}
@@ -715,7 +700,7 @@ def saddleplot(
     plt.barh(
         binedges[:-1], height=np.diff(binedges), width=hist, align="edge", **margin_kws
     )
-    plt.xlim(plt.xlim()[1], plt.xlim()[0])  # fliplr
+    plt.xlim(plt.xlim()[1], plt.xlim()[0])
     plt.ylim(hi, lo)
     plt.gca().spines["top"].set_visible(False)
     plt.gca().spines["bottom"].set_visible(False)
@@ -727,21 +712,17 @@ def saddleplot(
         binedges[:-1], width=np.diff(binedges), height=hist, align="edge", **margin_kws
     )
     plt.xlim(lo, hi)
-    # plt.ylim(plt.ylim())  # correct
     plt.gca().spines["top"].set_visible(False)
     plt.gca().spines["right"].set_visible(False)
     plt.gca().spines["left"].set_visible(False)
     plt.gca().xaxis.set_visible(False)
     plt.gca().yaxis.set_visible(False)
 
-    # Colorbar
     grid["ax_cbar"] = plt.subplot(gs[5])
     cbar_kws_default = dict(fraction=0.8, label=clabel or "")
     cbar_kws = _merge_dict(cbar_kws_default, cbar_kws if cbar_kws is not None else {})
     if scale == "linear" and vmin is not None and vmax is not None:
         grid["cbar"] = cb = plt.colorbar(img, **cbar_kws)
-        # cb.set_ticks(np.arange(vmin, vmax + 0.001, 0.5))
-        # # do linspace between vmin and vmax of 5 segments and trunc to 1 decimal:
         decimal = 10
         nsegments = 5
         cd_ticks = np.trunc(np.linspace(vmin, vmax, nsegments) * decimal) / decimal
@@ -750,7 +731,6 @@ def saddleplot(
         grid["cbar"] = cb = plt.colorbar(img, format=MinOneMaxFormatter(), **cbar_kws)
         cb.ax.yaxis.set_minor_formatter(MinOneMaxFormatter())
 
-    # extra settings
     grid["ax_heatmap"].set_xlim(lo, hi)
     grid["ax_heatmap"].set_ylim(hi, lo)
     plt.grid(False)

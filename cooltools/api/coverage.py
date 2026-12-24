@@ -12,7 +12,6 @@ def _apply_balancing(chunk, bias, balanced_column_name='balanced'):
     """
     pixels = chunk["pixels"]
     chunk['pixels'][balanced_column_name] = bias[pixels["bin1_id"]] * bias[pixels["bin2_id"]] * pixels["count"]
-    # returning modified chunks with an additional column
     return chunk
 
 
@@ -126,14 +125,11 @@ def coverage(
             "Please, specify ignore_diags and/or IC balance this cooler! Cannot access the value used in IC balancing. "
         )
     if clr_weight_name is None:
-        # summing raw pixel counts
         pixel_weight_key = "count"
     elif is_cooler_balanced(clr, clr_weight_name):
-        # initialize balancing bias and masking
         bias = clr.bins()[clr_weight_name][:]
-        bias_na_mask = np.isnan(bias)  # remember masked bins
+        bias_na_mask = np.isnan(bias)
         bias = np.nan_to_num(bias)
-        # summing balanced pixels
         pixel_weight_key = "balanced"
     else:
         raise ValueError(

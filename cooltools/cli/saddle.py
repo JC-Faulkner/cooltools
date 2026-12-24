@@ -22,7 +22,7 @@ from . import cli
 @cli.command()
 @click.argument(
     "cool_path", metavar="COOL_PATH", type=str
-)  # click.Path(exists=True, dir_okay=False),)
+)
 @click.argument(
     "track_path",
     metavar="TRACK_PATH",
@@ -205,14 +205,11 @@ def saddle(
     using options. Header must be present in a file.
 
     """
-    #### Read inputs: ####
     clr = cooler.Cooler(cool_path)
 
     expected_path, expected_value_col = expected_path
     track_path, track_name = track_path
 
-    #### Read track: ####
-    # read bedGraph-file :
     track_columns = ["chrom", "start", "end", track_name]
     # specify dtype as a rudimentary form of validation:
     track_dtype = {
@@ -228,26 +225,19 @@ def saddle(
         comment=None,
     )
 
-    #### Generate viewframes ####
-    # 1:cooler_view_df. Generate viewframe from clr.chromsizes:
     cooler_view_df = make_cooler_view(clr)
 
-    # 2:view_df. Define global view for calculating calling dots
-    # use input "view" BED file or all chromosomes :
     if view is None:
         view_df = cooler_view_df
     else:
         view_df = read_viewframe_from_file(view, clr, check_sorting=True)
 
-    # 3:track_view_df. Generate viewframe from track table:
     track_view_df = bioframe.make_viewframe(
         [
             (group.chrom.iloc[0], np.nanmin(group.start), np.nanmax(group.end))
             for i, group in track.reset_index().groupby("chrom")
         ]
     )
-
-    #### Read expected: ####
 
     expected_summary_cols = [
         expected_value_col,
@@ -330,16 +320,14 @@ def saddle(
         ratios = ratios[1:-1]  # drop outlier bins
         to_save["saddle_strength"] = ratios
 
-    # Save data
     np.savez(out_prefix + ".saddledump", **to_save)  # .npz auto-added
     digitized_track.to_csv(out_prefix + ".digitized.tsv", sep="\t", index=False)
 
-    # Generate figure
     if len(fig):
         try:
             import matplotlib as mpl
 
-            mpl.use("Agg")  # savefig only for now:
+            mpl.use("Agg")
             import matplotlib.pyplot as plt
         except ImportError:
             print("Install matplotlib to use ", file=sys.stderr)
@@ -350,7 +338,7 @@ def saddle(
                 0.41568627450980394,
                 0.8,
                 0.39215686274509803,
-            )  # sns.color_palette('muted')[2]
+            )
         else:
             color = mpl.colors.colorConverter.to_rgb(hist_color)
         title = op.basename(cool_path) + " ({})".format(contact_type)

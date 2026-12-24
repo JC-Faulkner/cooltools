@@ -164,8 +164,6 @@ def eigs_cis(
         )
         phasing_track = track_df
 
-    # define view for cis compartment-calling
-    # use input "view" BED file or all chromosomes mentioned in "track":
     if view is None:
         cooler_view_df = make_cooler_view(clr)
         view_df = cooler_view_df
@@ -188,7 +186,6 @@ def eigs_cis(
         return_diagnostics=True,
     )
 
-    # Output
     eigvals.to_csv(out_prefix + ".cis" + ".lam.txt", sep="\t", index=False)
     eigvec_table.to_csv(out_prefix + ".cis" + ".vecs.tsv", sep="\t", index=False)
     if diagnostics:

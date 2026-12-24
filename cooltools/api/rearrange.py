@@ -199,7 +199,6 @@ def rearrange_cooler(
     ):
         raise ValueError("New chromosomes are not consecutive")
     bins_old = clr.bins()[:]
-    # Creating new bin table
     bins_new, bin_mapping = rearrange_bins(
         bins_old, view_df, new_chrom_col=new_chrom_col, orientation_col=orientation_col
     )

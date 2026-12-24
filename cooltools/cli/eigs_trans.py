@@ -87,7 +87,6 @@ def eigs_trans(
 
     """
     clr = cooler.Cooler(cool_path)
-    # full chromosome view, based on cooler
     cooler_view_df = make_cooler_view(clr)
 
     if phasing_track is not None:
@@ -145,14 +144,12 @@ def eigs_trans(
         phasing_track = track_df
 
     # TODO: implement view for eigs-trans instead of current "partition"
-    # use input "view" BED file or all chromosomes mentioned in "track":
     if view is None:
         view_df = cooler_view_df
     else:
         raise NotImplementedError(
             "views are not currently implemented for CLI eigs-trans"
         )
-        # view_df = read_viewframe_from_file(view, clr, check_sorting=True)
 
     # TODO: Add check that view_df has the same bins as track
     eigvals, eigvec_table = eigdecomp.eigs_trans(
@@ -164,7 +161,6 @@ def eigs_trans(
         sort_metric=None,
     )
 
-    # Output
     eigvals.to_csv(out_prefix + ".trans" + ".lam.txt", sep="\t", index=False)
     eigvec_table.to_csv(out_prefix + ".trans" + ".vecs.tsv", sep="\t", index=False)
     if bigwig:

@@ -102,12 +102,10 @@ def insul_diamond(
     sum_balanced = np.zeros(N)
 
     if clr_weight_name is None:
-        # define n_pixels
         n_pixels = get_n_pixels(
             np.repeat(False, len(bins)), window=window, ignore_diags=ignore_diags
         )
     else:
-        # calculate n_pixels
         n_pixels = get_n_pixels(
             bins[clr_weight_name].isnull().values,
             window=window,
@@ -200,7 +198,6 @@ def calculate_insulation_score(
     if view_df is None:
         view_df = make_cooler_view(clr)
     else:
-        # Make sure view_df is a proper viewframe
         try:
             _ = is_compatible_viewframe(
                 view_df,
@@ -211,7 +208,6 @@ def calculate_insulation_score(
         except Exception as e:
             raise ValueError("view_df is not a valid viewframe or incompatible") from e
 
-    # check if cooler is balanced
     if clr_weight_name:
         try:
             _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
@@ -221,7 +217,6 @@ def calculate_insulation_score(
             ) from e
 
     bin_size = clr.info["bin-size"]
-    # check if ignore_diags is valid
     if ignore_diags is None:
         try:
             ignore_diags = _read_cooler_attrs(
@@ -232,7 +227,7 @@ def calculate_insulation_score(
                 f"ignore_diags not provided, and not found in cooler balancing weights {clr_weight_name}"
             )
     elif isinstance(ignore_diags, int):
-        pass  # keep it as is
+        pass
     else:
         raise ValueError(f"ignore_diags must be int or None, got {ignore_diags}")
 
@@ -246,9 +241,6 @@ def calculate_insulation_score(
             f"The window sizes {window_bp[bad_win_sizes]} has to be a multiple of the bin size {bin_size}"
         )
 
-    # Calculate insulation score for each region separately.
-    # Using try-clause to close mp.Pool properly
-    # Apply get_region_insulation:
     job = partial(
         _get_region_insulation,
         clr,
@@ -283,14 +275,11 @@ def _get_region_insulation(
     Auxilary function to make calculate_insulation_score parallel.
     """
 
-    # XXX -- Use a delayed query executor
     nbins = len(clr.bins())
 
-    # Convert window sizes to bins:
     bin_size = clr.info["bin-size"]
     window_bins = window_bp // bin_size
 
-    # Parse region and set up insulation table for the region:
     chrom, start, end, name = region
     region = [chrom, start, end]
     region_bins = clr.bins().fetch(region)
@@ -308,7 +297,6 @@ def _get_region_insulation(
             dist_bad_bin=numutils.dist_to_mask(ins_region[is_bad_bin_key])
         )
 
-    # XXX --- Create a delayed selection
     c0, c1 = clr.extent(region)
     with clr.open("r") as group:
         selector = CSRSelector(
@@ -319,7 +307,6 @@ def _get_region_insulation(
         for j, win_bin in enumerate(window_bins):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
-                # XXX -- updated insul_diamond
                 ins_track, n_pixels, sum_balanced, sum_counts = insul_diamond(
                     region_query,
                     region_bins,
@@ -410,7 +397,7 @@ def find_boundaries(
     }
 
     dfs = []
-    index_name = ins_table.index.name  # Store the name of the index and soring order
+    index_name = ins_table.index.name
     sorting_order = ins_table.index.values
     ins_table.index.name = "sorting_index"
     ins_table.reset_index(drop=False, inplace=True)
@@ -533,7 +520,6 @@ def _find_insulating_boundaries_dense(
     if view_df is None:
         view_df = make_cooler_view(clr)
     else:
-        # Make sure view_df is a proper viewframe
         try:
             _ = is_compatible_viewframe(
                 view_df,
@@ -546,7 +532,6 @@ def _find_insulating_boundaries_dense(
 
     bin_size = clr.info["bin-size"]
 
-    # check if cooler is balanced
     if clr_weight_name:
         try:
             _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
@@ -555,13 +540,12 @@ def _find_insulating_boundaries_dense(
                 f"provided cooler is not balanced or {clr_weight_name} is missing"
             ) from e
 
-    # check if ignore_diags is valid
     if ignore_diags is None:
         ignore_diags = _read_cooler_attrs(
             clr, f"bins/{clr_weight_name}"
         )["ignore_diags"]
     elif isinstance(ignore_diags, int):
-        pass  # keep it as is
+        pass
     else:
         raise ValueError(f"provided ignore_diags {ignore_diags} is not int or None")
 
@@ -577,7 +561,6 @@ def _find_insulating_boundaries_dense(
         region = [chrom, start, end]
         ins_region = clr.bins().fetch(region)[["chrom", "start", "end"]]
         is_bad_bin = np.isnan(clr.bins().fetch(region)[clr_weight_name].values)
-        # extract dense Hi-C heatmap for a given "region"
         m = clr.matrix(balance=clr_weight_name).fetch(region)
 
         with warnings.catch_warnings():
@@ -671,12 +654,9 @@ def insulation(
     ins_table : pandas.DataFrame
         A table containing the insulation scores of the genomic bins
     """
-    # Create view:
     if view_df is None:
-        # full chromosomes:
         view_df = make_cooler_view(clr)
     else:
-        # Make sure view_df is a proper viewframe
         try:
             _ = is_compatible_viewframe(
                 view_df,
@@ -701,7 +681,6 @@ def insulation(
             raise ValueError(
                 "Insulating boundary strength threshold can be Li, Otsu or a float"
             )
-    # Calculate insulation score:
     ins_table = calculate_insulation_score(
         clr,
         view_df=view_df,
@@ -715,7 +694,6 @@ def insulation(
         nproc=nproc,
     )
 
-    # Find boundaries:
     ins_table = find_boundaries(
         ins_table,
         min_frac_valid_pixels=min_frac_valid_pixels,

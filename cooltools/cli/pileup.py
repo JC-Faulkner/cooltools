@@ -132,7 +132,6 @@ def pileup(
     clr = cooler.Cooler(cool_path)
     cooler_view_df = make_cooler_view(clr)
 
-    #### Read the features:
     buf, names = sniff_for_header(features)
     if features_format.lower() == "bedpe":
         default_cols = [0, 1, 2, 3, 4, 5]
@@ -178,26 +177,13 @@ def pileup(
 
     features_df = pd.read_table(buf, comment="#", **kwargs)
 
-    ###### Define view
     if view is None:
-        # full chromosome case
         view_df = cooler_view_df
     else:
-        # Read view_df dataframe, and verify against cooler
         view_df = read_viewframe_from_file(view, clr, check_sorting=True)
 
-    # make sure feature are compatible with the view_df
-    # TODO: uncomment when bioframe issue is resolved https://github.com/open2c/bioframe/issues/126
-    # if features_format.lower() == "bed":
-    #     if not bioframe.is_contained(features_df, view_df, cols=bed_cols):
-    #         raise ValueError("Features are not contained in view bounds")
-    # else:
-    #     if not bioframe.is_contained(
-    #         features_df, view_df, cols=bedpe_cols[:3]
-    #     ) or not bioframe.is_contained(features_df, view_df, cols=bedpe_cols[3:]):
-    #         raise ValueError("Features are not contained in view bounds")
+    # Out-of-view features produce missing snippets (bioframe issue #126).
 
-    ##### Read expected, should be cis-expected:
     if expected is None:
         expected_value_col = None
     else:
@@ -213,7 +199,6 @@ def pileup(
             verify_cooler=clr,
         )
 
-    ##### Create the pileup:
     stack = api.snipping.pileup(
         clr,
         features_df,
@@ -226,7 +211,6 @@ def pileup(
         nproc=nproc,
     )
 
-    ##### Aggregate the signal:
     aggregate = aggregate.lower()
     if aggregate is None or aggregate == "mean" or aggregate == "none":
         agg_func = np.nanmean
@@ -245,7 +229,6 @@ def pileup(
 
     pileup = agg_func(stack, axis=0)
 
-    ##### Store the data as NPZ file:
     if out_format.lower() == "npz":
         if store_snips:
             np.savez(out, pileup=pileup, stack=stack)

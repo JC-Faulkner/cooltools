@@ -145,7 +145,6 @@ def directionality(
         chrom_bins = clr.bins().fetch(chrom)
         chrom_pixels = clr.matrix(as_pixels=True, balance=balance).fetch(chrom)
 
-        # mask neighbors of bad bins
         is_bad_bin = np.isnan(chrom_bins["weight"].values)
         bad_bin_neighbor = np.zeros_like(is_bad_bin)
         for i in range(0, min_dist_bad_bin):

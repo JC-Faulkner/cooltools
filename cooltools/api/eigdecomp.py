@@ -76,7 +76,6 @@ def _phase_eigs(eigvals, eigvecs, phasing_track, sort_metric=None):
                       "retaining a deterministic orientation without assigning A/B meaning.",
                       UserWarning, stacklevel=2)
 
-    # sort eigvecs
     if sort_metric is not None:
         idx = np.argsort(-np.nan_to_num(np.abs(corrs), nan=-np.inf), kind="stable")
         eigvals, eigvecs = eigvals[idx], eigvecs[idx]
@@ -303,7 +302,6 @@ def trans_eig(
     part_ids = np.array(part_ids)
     is_trans = part_ids[:, None] != part_ids[None, :]
 
-    # Filter heatmap
     is_bad_bin = np.nansum(A, axis=0) == 0
     is_good_bin = ~is_bad_bin
     is_valid = np.logical_and.outer(is_good_bin, is_good_bin)
@@ -323,8 +321,7 @@ def trans_eig(
     A = _fake_cis(A, ~is_trans)
     A = numutils.iterative_correction_symmetric(A)[0]
 
-    # Compute eig
-    Abar = np.mean(A[is_valid])  # center by scalar mean
+    Abar = np.mean(A[is_valid])
     O = (A - Abar) / Abar
     O[is_bad_bin, :] = 0
     O[:, is_bad_bin] = 0
@@ -426,11 +423,9 @@ def eigs_cis(
         raise ValueError("backend must be 'auto', 'dense' or 'sparse'")
     if not isinstance(dense_threshold, (int, np.integer)) or dense_threshold < 1:
         raise ValueError("dense_threshold must be a positive integer")
-    # get chromosomes from cooler, if view_df not specified:
     if view_df is None:
         view_df = make_cooler_view(clr)
     else:
-        # Make sure view_df is a proper viewframe
         try:
             _ = is_compatible_viewframe(
                 view_df,
@@ -441,7 +436,6 @@ def eigs_cis(
         except Exception as e:
             raise ValueError("view_df is not a valid viewframe or incompatible") from e
 
-    # check if cooler is balanced
     try:
         _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
     except Exception as e:
@@ -449,7 +443,6 @@ def eigs_cis(
             f"provided cooler is not balanced or {clr_weight_name} is missing"
         ) from e
 
-    # ignore diags as in cooler unless specified
     ignore_diags = (
         _read_cooler_attrs(clr, f"bins/{clr_weight_name}").get("ignore_diags", 2)
         if ignore_diags is None
@@ -478,14 +471,12 @@ def eigs_cis(
             check_bin_ends=True,
         )
 
-    # prepare output table for eigen vectors
     eigvec_table = bioframe.assign_view(bins, view_df).dropna(subset=["view_region"], axis=0)
     eigvec_table = eigvec_table.loc[:, bins.columns]
     eigvec_columns = [f"E{i + 1}" for i in range(n_eigs)]
     for ev_col in eigvec_columns:
         eigvec_table[ev_col] = np.nan
 
-    # prepare output table for eigenvalues
     eigvals_table = view_df.copy()
     eigval_columns = [f"eigval{i + 1}" for i in range(n_eigs)]
     for eval_col in eigval_columns:
@@ -505,12 +496,11 @@ def eigs_cis(
         _region, eigvals, eigvecs -> ndarrays
             array of eigenvalues and an array eigenvectors
         """
-        _region = region[:3]  # take only (chrom, start, end)
+        _region = region[:3]
         lo, hi = clr.extent(_region)
         chosen = ("sparse" if hi - lo >= dense_threshold else "dense") if backend == "auto" else backend
         A = clr.matrix(balance=clr_weight_name, sparse=chosen == "sparse").fetch(_region)
 
-        # extract phasing track relevant for the _region
         if phasing_track is not None:
             phasing_track_region = bioframe.select(phasing_track, _region)
             phasing_track_region_values = phasing_track_region["value"].values
@@ -534,12 +524,9 @@ def eigs_cis(
         diagnostics.update(chrom=_region[0], start=_region[1], end=_region[2], name=region[3])
         return _region, eigvals, eigvecs, diagnostics
 
-    # eigendecompose matrix per region (can be multiprocessed)
-    # output assumes that the order of results matches regions
+    # The mapper must preserve view order.
     results = map(_each, view_df[["chrom", "start", "end", "name"]].values)
 
-    # go through eigendecomposition results and fill in
-    # output table eigvec_table and eigvals_table
     diagnostics_rows = []
     for _region, _eigvals, _eigvecs, diagnostics in results:
         idx = bioframe.select(eigvec_table, _region).index
@@ -563,7 +550,6 @@ def eigs_trans(
     **kwargs,
 ):
 
-    # check if cooler is balanced
     try:
         _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
     except Exception as e:
