@@ -109,8 +109,6 @@ upstream tests in this modern dependency environment before these patches.
 This derivative is distributed through its GitHub repository. Future cooler
 versions require separate validation. Internal Cooler indexing
 helpers still exist in this upstream code and need rechecking on future upgrades.
-The historical `sandbox/cool2cworld.py` attribute read is migrated, but its missing
-upstream `fastsavetxt` dependency remains outside the supported cfizz workflow.
 Production-scale biological datasets have not been reprocessed by this change.
 
 ## First-build validation and measured results (2026-11-16, historical)

@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.abspath('..'))
 
 from unittest.mock import Mock
 MOCK_MODULES = [
-    'cooltools.io.fastsavetxt',
     'cooltools.lib._numutils',
     'cooler',
     'cooler.core',

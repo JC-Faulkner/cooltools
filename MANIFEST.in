@@ -4,7 +4,6 @@ include RELEASE_NOTES.md
 include LICENSE
 include requirements.txt
 include requirements-dev.txt
-include environment.yml
 include LOCAL_CHANGES.md
 include COMPARTMENT_UPGRADE.md
 include constraints-cfizz.txt

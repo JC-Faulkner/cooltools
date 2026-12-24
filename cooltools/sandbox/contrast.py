@@ -2,7 +2,7 @@ import warnings
 import os
 import numpy as np
 import joblib
-from . import eigdecomp
+from ..api import eigdecomp
 import cooler
 
 
