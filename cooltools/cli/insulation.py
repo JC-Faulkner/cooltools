@@ -10,7 +10,7 @@ import bioframe
 
 @cli.command()
 @click.argument("in_path", metavar="IN_PATH", type=str, nargs=1)
-@click.argument("window", nargs=-1, metavar="WINDOW", type=int)
+@click.argument("window", nargs=-1, metavar="WINDOW", type=int, required=True)
 @click.option(
     "--nproc",
     "-p",
@@ -93,8 +93,7 @@ import bioframe
 @click.option("--verbose", help="Report real-time progress.", is_flag=True)
 @click.option(
     "--bigwig",
-    help="Also save insulation tracks as a bigWig files for different window sizes"
-    " with the names output.<window-size>.bw",
+    help="Save one bigWig file per window as output.<window-size>.bw. Requires --output.",
     is_flag=True,
     default=False,
 )
@@ -126,6 +125,9 @@ def insulation(
              When the flag --window-pixels is set, the window sizes must
              be provided in units of pixels instead.
     """
+
+    if bigwig and not output:
+        raise click.UsageError("--bigwig requires --output.")
 
     clr = cooler.Cooler(in_path)
 
@@ -162,7 +164,7 @@ def insulation(
         ins_table.to_csv(output, sep="\t", index=False, na_rep="nan")
     # or print into stdout otherwise:
     else:
-        print(ins_table.to_csv(sep="\t", index=False, na_rep="nan"))
+        click.echo(ins_table.to_csv(sep="\t", index=False, na_rep="nan"), nl=False)
 
     # Write the insulation track as a bigwig:
     if bigwig:

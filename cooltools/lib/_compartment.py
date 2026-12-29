@@ -13,6 +13,10 @@ from scipy.sparse.linalg import LinearOperator, eigsh, ArpackNoConvergence
 from . import numutils
 
 
+_SYMMETRY_RTOL = 1e-7
+_SYMMETRY_ATOL = 1e-12
+
+
 def validate_options(n_eigs, ignore_diags, clip_percentile, min_bin_contacts,
                      solver_tol, solver_maxiter):
     for name, value, minimum in [("n_eigs", n_eigs, 1),
@@ -76,7 +80,7 @@ def prepare_dense(matrix, ignore_diags, clip_percentile, min_bin_contacts):
     if np.any(data < 0):
         raise ValueError("Contact matrix must contain nonnegative contacts")
     # Check by rows to avoid full-matrix temporary arrays from allclose.
-    if any(not np.allclose(data[i], data[:, i], rtol=1e-7, atol=1e-12)
+    if any(not np.allclose(data[i], data[:, i], rtol=_SYMMETRY_RTOL, atol=_SYMMETRY_ATOL)
            for i in range(len(data))):
         raise ValueError("Contact matrix must be symmetric")
     good = data.sum(axis=0) > 0
@@ -127,9 +131,13 @@ def prepare_sparse(matrix, ignore_diags, clip_percentile, min_bin_contacts):
     data.eliminate_zeros()
     if np.any(data.data < 0):
         raise ValueError("Contact matrix must contain nonnegative contacts")
-    delta = data - data.T
-    if delta.nnz and np.max(np.abs(delta.data)) > 1e-12 + 1e-7 * data.max():
-        raise ValueError("Contact matrix must be symmetric")
+    delta = (data - data.T).tocoo(copy=False)
+    if delta.nnz:
+        # Both directions of each unequal pair occur in delta, as in the dense check.
+        counterparts = np.asarray(data[delta.col, delta.row]).ravel()
+        if np.any(np.abs(delta.data) > _SYMMETRY_ATOL + _SYMMETRY_RTOL * counterparts):
+            raise ValueError("Contact matrix must be symmetric")
+        del counterparts
     del delta
     n = data.shape[0]
     good = np.asarray(data.sum(axis=0)).ravel() > 0

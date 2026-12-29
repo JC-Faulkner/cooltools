@@ -498,3 +498,173 @@ def test_cooler_snipper_with_view(request):
         matrix, "foo", "foo", (110_000_000, 120_000_000, 110_000_000, 120_000_000)
     )
     assert snippet.shape is not None
+
+
+@pytest.fixture
+def raw_pileup_cooler(tmp_path):
+    path = str(tmp_path / "raw.cool")
+    bins = cooler.binnify(pd.Series({"chr1": 25, "chr2": 20}), 10)
+    rows, cols = np.triu_indices(len(bins))
+    pixels = pd.DataFrame(
+        {"bin1_id": rows, "bin2_id": cols, "count": np.arange(1, len(rows) + 1)}
+    )
+    cooler.create_cooler(path, bins, pixels)
+    return cooler.Cooler(path)
+
+
+@pytest.mark.parametrize("weight", [None, False])
+@pytest.mark.parametrize("min_diag, value", [(None, 6.0), (0, 6.0), ("auto", np.nan)])
+def test_raw_pileup_respects_min_diag(raw_pileup_cooler, weight, min_diag, value):
+    features = pd.DataFrame({"chrom": ["chr1"], "start": [10], "end": [20]})
+    stack = cooltools.api.snipping.pileup(
+        raw_pileup_cooler, features, flank=0, min_diag=min_diag, clr_weight_name=weight
+    )
+    np.testing.assert_array_equal(stack, [[[value]]])
+
+
+def test_pileup_uses_partial_last_bin(raw_pileup_cooler):
+    features = pd.DataFrame({"chrom": ["chr1"], "start": [20], "end": [25]})
+    stack = cooltools.api.snipping.pileup(
+        raw_pileup_cooler, features, flank=None, min_diag=0, clr_weight_name=False
+    )
+    np.testing.assert_array_equal(stack, [[[10.0]]])
+
+
+def test_pileup_at_right_boundary(raw_pileup_cooler):
+    features = pd.DataFrame({"chrom": ["chr1"], "start": [20], "end": [25]})
+    stack = cooltools.api.snipping.pileup(
+        raw_pileup_cooler, features, flank=10, min_diag=0, clr_weight_name=False
+    )
+    assert stack.shape == (1, 3, 3)
+    assert np.isnan(stack).all()
+
+
+def test_pileup_keeps_unassigned_rows_with_categorical_view(raw_pileup_cooler):
+    view = pd.DataFrame(
+        {"chrom": ["chr1"], "start": [0], "end": [25], "name": pd.Categorical(["a"])}
+    )
+    features = pd.DataFrame(
+        {"chrom": ["chr1", "chr2", "chr1"], "start": [10, 10, 20], "end": [20, 20, 25]},
+        index=[5, 5, 5],
+    )
+    with pytest.warns(UserWarning, match="do not have view regions assigned"):
+        stack = cooltools.api.snipping.pileup(
+            raw_pileup_cooler,
+            features,
+            view_df=view,
+            flank=None,
+            min_diag=0,
+            clr_weight_name=False,
+        )
+    np.testing.assert_array_equal(stack, [[[6.0]], [[np.nan]], [[10.0]]])
+
+
+@pytest.mark.parametrize(
+    "contents, pixel",
+    [
+        ("chr1\t10\t20\n", 6.0),
+        ("chrom\tstart\tend\nchr1\t10\t20\n", 6.0),
+        ("chr1\t10\t20\tpeak\t12\t+\n", 6.0),
+        ("chr1\t0\t10\tchr1\t10\t20\n", 2.0),
+        (
+            "chrom1\tstart1\tend1\tchrom2\tstart2\tend2\n"
+            "chr1\t0\t10\tchr1\t10\t20\n",
+            2.0,
+        ),
+    ],
+)
+def test_pileup_cli_auto_format_and_raw(raw_pileup_cooler, tmp_path, contents, pixel):
+    features = tmp_path / "features.tsv"
+    features.write_text(contents)
+    output = tmp_path / "pileup.npz"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "pileup",
+            raw_pileup_cooler.filename,
+            str(features),
+            "--flank",
+            "0",
+            "--ignore-diags",
+            "0",
+            "--clr-weight-name",
+            "",
+            "--out",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, result.exception
+    with np.load(output) as data:
+        np.testing.assert_array_equal(data["pileup"], [[pixel]])
+
+
+def test_pileup_cli_uses_balancing_diagonals(raw_pileup_cooler, tmp_path):
+    with raw_pileup_cooler.open("r+") as group:
+        weights = group["bins"].create_dataset("weight", data=np.ones(5))
+        weights.attrs["ignore_diags"] = 1
+
+    features = tmp_path / "features.bedpe"
+    features.write_text("chr1\t0\t10\tchr1\t10\t20\n")
+    output = tmp_path / "pileup.npz"
+    args = [
+        "pileup",
+        raw_pileup_cooler.filename,
+        str(features),
+        "--flank",
+        "0",
+        "--out",
+        str(output),
+    ]
+    runner = CliRunner()
+    assert runner.invoke(cli, args).exit_code == 0
+    with np.load(output) as data:
+        np.testing.assert_array_equal(data["pileup"], [[2.0]])
+
+    with raw_pileup_cooler.open("r+") as group:
+        group["bins/weight"].attrs["ignore_diags"] = 2
+
+    assert runner.invoke(cli, args).exit_code == 0
+    with np.load(output) as data:
+        assert np.isnan(data["pileup"]).all()
+
+    assert runner.invoke(cli, [*args, "--ignore-diags", "0"]).exit_code == 0
+    with np.load(output) as data:
+        np.testing.assert_array_equal(data["pileup"], [[2.0]])
+
+
+@pytest.mark.parametrize("expected_at_dist2, value", [(5.0, 0.6), (0.0, np.nan)])
+def test_pileup_uses_expected_distance(raw_pileup_cooler, expected_at_dist2, value):
+    view = pd.DataFrame(
+        {"chrom": ["chr1"], "start": [0], "end": [25], "name": ["chr1"]}
+    )
+    expected = pd.DataFrame(
+        {
+            "region1": ["chr1"] * 3,
+            "region2": ["chr1"] * 3,
+            "dist": [2, 0, 1],
+            "n_valid": [1, 3, 2],
+            "count.avg": [expected_at_dist2, 1.0, 2.0],
+        }
+    )
+    features = pd.DataFrame(
+        {
+            "chrom1": ["chr1"],
+            "start1": [0],
+            "end1": [10],
+            "chrom2": ["chr1"],
+            "start2": [20],
+            "end2": [25],
+        }
+    )
+    with np.errstate(divide="raise", invalid="raise"):
+        stack = cooltools.api.snipping.pileup(
+            raw_pileup_cooler,
+            features,
+            view_df=view,
+            expected_df=expected,
+            expected_value_col="count.avg",
+            flank=0,
+            min_diag=0,
+            clr_weight_name=False,
+        )
+    np.testing.assert_allclose(stack, [[[value]]])

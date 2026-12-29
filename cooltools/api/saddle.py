@@ -1,12 +1,11 @@
 from itertools import combinations
 from functools import partial
-from scipy.linalg import toeplitz
 import numpy as np
 import pandas as pd
-from ..lib import numutils
 from ..lib.checks import (
     is_compatible_viewframe,
     is_valid_expected,
+    _diagonal_values,
     is_cooler_balanced,
     is_track,
 )
@@ -44,176 +43,36 @@ def _quantile(x, q, **kwargs):
     return np.nanpercentile(x, p, **kwargs)
 
 
-def _make_cis_obsexp_fetcher(
-    clr,
-    expected,
-    view_df,
-    clr_weight_name="weight",
-    expected_value_col="balanced.avg",
-    view_name_col="name",
-):
-    """
-    Construct a function that returns intra-chromosomal OBS/EXP for symmetrical regions
-    defined in view_df.
-
-    Used in `get_saddle()`.
-
-    Parameters
-    ----------
-    clr : cooler.Cooler
-        Observed matrix.
-    expected : DataFrame
-        Diagonal summary statistics for a number of regions.
-    view_df: viewframe
-        Viewframe with genomic regions.
-    clr_weight_name : str
-        Name of the column in the clr.bins to use as balancing weights.
-    expected_value_col : str
-        Name of the column in expected used for normalizing.
-    view_name_col : str
-        Name of column in view_df with region names.
-
-    Returns
-    -------
-    getexpected(reg, _). 2nd arg is ignored.
-
-    """
-    expected = {
-        k: x.values
-        for k, x in expected.groupby(["region1", "region2"])[expected_value_col]
-    }
-    view_df = view_df.set_index(view_name_col)
-
-    def _fetch_cis_oe(reg1, reg2):
-        reg1_coords = tuple(view_df.loc[reg1])
-        reg2_coords = tuple(view_df.loc[reg2])
-        obs_mat = clr.matrix(balance=clr_weight_name).fetch(reg1_coords, reg2_coords)
-        exp_mat = toeplitz(expected[reg1, reg2][: obs_mat.shape[0]])
-        return obs_mat / exp_mat
-
-    return _fetch_cis_oe
+# Limit the number of pixels per read for large chromosome arms.
+_BLOCK_CELLS = 2_000_000
 
 
-def _make_trans_obsexp_fetcher(
-    clr,
-    expected,
-    view_df,
-    clr_weight_name="weight",
-    expected_value_col="balanced.avg",
-    view_name_col="name",
-):
-
-    """
-    Construct a function that returns OBS/EXP for any pair of chromosomes.
-
-    Used in `get_saddle()`.
-
-    Parameters
-    ----------
-    clr : cooler.Cooler
-        Observed matrix.
-    expected : DataFrame or scalar
-        Average trans values. If a scalar, it is assumed to be a global trans
-        expected value. If a tuple of (dataframe, name), the dataframe must
-        have a MultiIndex with 'region1' and 'region2' and must also have a column
-        labeled ``name``, with the values of expected.
-    view_df: viewframe
-        Viewframe with genomic regions.
-    clr_weight_name : str
-        Name of the column in the clr.bins to use as balancing weights
-    expected_value_col : str
-        Name of the column in expected used for normalizing.
-    view_name_col : str
-        Name of column in view_df with region names.
-
-    Returns
-    -----
-    getexpected(reg1, reg2)
-
-    """
-
-    view_df = view_df.set_index(view_name_col)
-
-    if np.isscalar(expected):
-
-        def _fetch_trans_oe(reg1, reg2):
-            reg1_coords = tuple(view_df.loc[reg1])
-            reg2_coords = tuple(view_df.loc[reg2])
-            obs_mat = clr.matrix(balance=clr_weight_name).fetch(
-                reg1_coords, reg2_coords
-            )
-            return obs_mat / expected
-
-        return _fetch_trans_oe
-
-    elif type(expected) is pd.core.frame.DataFrame:
-
-        expected = {
-            k: x.values
-            for k, x in expected.groupby(["region1", "region2"])[expected_value_col]
-        }
-
-        def _fetch_trans_exp(region1, region2):
-            # Handle region flipping
-            if (region1, region2) in expected.keys():
-                return expected[region1, region2]
-            elif (region2, region1) in expected.keys():
-                return expected[region2, region1]
-            else:
-                raise KeyError(
-                    "trans-exp index is missing a pair of chromosomes: "
-                    "{}, {}".format(region1, region2)
-                )
-
-        def _fetch_trans_oe(reg1, reg2):
-            reg1_coords = tuple(view_df.loc[reg1])
-            reg2_coords = tuple(view_df.loc[reg2])
-            obs_mat = clr.matrix(balance=clr_weight_name).fetch(
-                reg1_coords, reg2_coords
-            )
-            exp = _fetch_trans_exp(reg1, reg2)
-            return obs_mat / exp
-
-        return _fetch_trans_oe
-
-    else:
-        raise ValueError("Unknown type of expected")
-
-
-def _accumulate(
-    S, C, getmatrix, digitized, reg1, reg2, min_diag=3, max_diag=-1, verbose=False
-):
-    """
-    Helper function to aggregate across region pairs.
-    If regions are identical, also masks returned matrices below min_diag and above max_diag.
-
-    Used in `get_saddle()`.
-    """
-
-    n_bins = S.shape[0]
-    matrix = getmatrix(reg1, reg2)
-
-    if reg1 == reg2:
-        for d in np.arange(-min_diag + 1, min_diag):
-            numutils.set_diag(matrix, np.nan, d)
-        if max_diag >= 0:
-            for d in np.append(
-                np.arange(-matrix.shape[0], -max_diag),
-                np.arange(max_diag + 1, matrix.shape[0]),
-            ):
-                numutils.set_diag(matrix, np.nan, d)
-
-    if verbose:
-        print("regions {} vs {}".format(reg1, reg2))
-
-    for i in range(n_bins):
-        row_mask = digitized[reg1] == i
-        for j in range(n_bins):
-            col_mask = digitized[reg2] == j
-            data = matrix[row_mask, :][:, col_mask]
-            data = data[np.isfinite(data)]
-            S[i, j] += np.sum(data)
-            C[i, j] += float(len(data))
+def _accumulate(S, C, matrix, extents, labels, reg1, reg2, expected):
+    """Add one region pair, including implicit zero contacts with valid expected."""
+    lo1, hi1 = extents[reg1]
+    lo2, hi2 = extents[reg2]
+    rows, cols = labels[reg1], labels[reg2]
+    ncols = hi2 - lo2
+    block_rows = max(1, _BLOCK_CELLS // ncols)
+    col_ids = np.arange(ncols)
+    for start in range(0, hi1 - lo1, block_rows):
+        stop = min(start + block_rows, hi1 - lo1)
+        obs = matrix[lo1 + start : lo1 + stop, lo2:hi2]
+        if reg1 == reg2:
+            distances = np.abs(np.arange(start, stop)[:, None] - col_ids)
+            denom = expected[distances]
+            del distances
+        else:
+            denom = expected
+        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+            values = np.divide(obs, denom, dtype=np.float64)
+        del obs, denom
+        row_codes = rows[start:stop, None]
+        valid = np.isfinite(values) & (row_codes >= 0) & (cols >= 0)
+        groups = (row_codes * S.shape[1] + cols)[valid]
+        S += np.bincount(groups, weights=values[valid], minlength=S.size).reshape(S.shape)
+        C += np.bincount(groups, minlength=C.size).reshape(C.shape)
+        del groups, valid, values
 
 
 def _make_binedges(track_values, n_bins, vrange=None, qrange=None):
@@ -230,19 +89,22 @@ def _make_binedges(track_values, n_bins, vrange=None, qrange=None):
 
     elif vrange is not None:
         lo, hi = vrange
-        if lo > hi:
+        if not np.isfinite([lo, hi]).all() or lo >= hi:
             raise ValueError("vrange does not satisfy vrange[0]<vrange[1]")
         binedges = np.linspace(lo, hi, n_bins + 1)
         return binedges, lo, hi
 
     elif qrange is not None:
         qlo, qhi = qrange
-        if qlo < 0.0 or qhi > 1.0:
+        if not np.isfinite([qlo, qhi]).all() or qlo < 0.0 or qhi > 1.0:
             raise ValueError("qrange must specify quantiles in (0.0,1.0)")
-        if qlo > qhi:
+        if qlo >= qhi:
             raise ValueError("qrange does not satisfy qrange[0]<qrange[1]")
         q_edges = np.linspace(qlo, qhi, n_bins + 1)
-        binedges = _quantile(track_values, q_edges)
+        finite = track_values[np.isfinite(track_values)]
+        if not len(finite):
+            raise ValueError("quantile binning requires a finite track value")
+        binedges = _quantile(finite, q_edges)
         return binedges, qlo, qhi
 
     else:
@@ -295,20 +157,19 @@ def digitize(
     - `1..n` <-> values assigned to bins defined by vrange or qrange
     - `0` <-> left outlier values
     - `n+1` <-> right outlier values
-    - `-1` <-> missing data (NaNs)
+    - `-1` <-> missing or nonfinite data
 
     """
 
-    if type(n_bins) is not int:
-        raise ValueError("n_bins must be provided as an int")
+    if type(n_bins) is not int or n_bins < 1:
+        raise ValueError("n_bins must be a positive integer")
     is_track(track, raise_errors=True)
 
     digitized = track.copy()
     track_value_col = track.columns[3]
     digitized_col = track_value_col + digitized_suffix
 
-    track_values = track[track_value_col].copy()
-    track_values = track_values.astype({track_value_col: np.float64}).values
+    track_values = track[track_value_col].to_numpy(dtype=float, na_value=np.nan)
 
     binedges, lo, hi = _make_binedges(
         track_values, n_bins, vrange=vrange, qrange=qrange
@@ -316,10 +177,10 @@ def digitize(
     digitized[digitized_col] = np.digitize(track_values, binedges, right=False)
     # re-assign values equal to the max value to bin n
     digitized.loc[
-        digitized[track_value_col] == np.max(binedges), track_value_col
+        track_values == binedges[-1], digitized_col
     ] = n_bins
 
-    mask = track[track_value_col].isnull()
+    mask = ~np.isfinite(track_values)
     digitized.loc[mask, digitized_col] = -1
 
     digitized_cats = pd.CategoricalDtype(
@@ -415,6 +276,11 @@ def saddle(
         corresponding pixel of ``interaction_sum``.
     """
 
+    if view_df is not None:
+        view_df = view_df[["chrom", "start", "end", view_name_col]].rename(
+            columns={view_name_col: "name"}
+        )
+
     if type(n_bins) is int:
         track = align_track_with_cooler(
             track,
@@ -437,10 +303,7 @@ def saddle(
         digitized_track = track
         digitized_col = digitized_track.columns[3]
         is_track(track.astype({digitized_col: "float"}), raise_errors=True)
-        if (
-            type(digitized_track.dtypes.iloc[3])
-            is not pd.core.dtypes.dtypes.CategoricalDtype
-        ):
+        if not isinstance(digitized_track.dtypes.iloc[3], pd.CategoricalDtype):
             raise ValueError(
                 "when n_bins=None, saddle assumes the track has been "
                 + "pre-digitized and the value column is a "
@@ -450,6 +313,8 @@ def saddle(
         # cats has two additional categories, 0 and n_bins+1, for values
         # falling outside range, as well as -1 for NAs.
         n_bins = len(cats[cats > -1]) - 2
+        if n_bins < 1 or not np.array_equal(np.sort(cats[cats >= 0]), np.arange(n_bins + 2)):
+            raise ValueError("digitized track categories must include 0 through n_bins + 1")
     else:
         raise ValueError("n_bins must be provided as int or None")
 
@@ -488,61 +353,46 @@ def saddle(
                 f"provided cooler is not balanced or {clr_weight_name} is missing"
             ) from e
 
-    digitized_tracks = {}
-    for num, reg in view_df.iterrows():
-        digitized_reg = bioframe.select(digitized_track, reg)
-        digitized_tracks[reg[view_name_col]] = digitized_reg[digitized_col]
+    extents = {}
+    labels = {}
+    chroms = {}
+    for chrom, start, end, name in view_df.itertuples(index=False, name=None):
+        region = (chrom, start, end)
+        chroms[name] = chrom
+        lo, hi = extents[name] = clr.extent(region)
+        subset = bioframe.select(digitized_track, region)
+        if len(subset) != hi - lo:
+            raise ValueError(f"digitized track does not cover each bin of {name}")
+        labels[name] = subset[digitized_col].to_numpy(dtype=np.intp, na_value=-1)
 
+    groups = expected.groupby(["region1", "region2"], observed=True, sort=False)
     if contact_type == "cis":
-        # only symmetric intra-chromosomal regions :
-        supports = list(zip(view_df[view_name_col], view_df[view_name_col]))
-
-        getmatrix = _make_cis_obsexp_fetcher(
-            clr,
-            expected,
-            view_df,
-            view_name_col=view_name_col,
-            expected_value_col=expected_value_col,
-            clr_weight_name=clr_weight_name,
-        )
-    elif contact_type == "trans":
-        # asymmetric inter-chromosomal regions :
-        supports = list(combinations(view_df[view_name_col], 2))
-        supports = [
-            i
-            for i in supports
-            if (
-                view_df["chrom"].loc[view_df[view_name_col] == i[0]].values
-                != view_df["chrom"].loc[view_df[view_name_col] == i[1]].values
-            )
-        ]
-
-        getmatrix = _make_trans_obsexp_fetcher(
-            clr,
-            expected,
-            view_df,
-            view_name_col=view_name_col,
-            expected_value_col=expected_value_col,
-            clr_weight_name=clr_weight_name,
-        )
+        supports = ((name, name) for name in chroms)
     else:
-        raise ValueError("Allowed values for contact_type are 'cis' or 'trans'.")
+        # A track can order chromosomes lexically even when the Cooler does not.
+        order = sorted(chroms, key=extents.get)
+        supports = ((a, b) for a, b in combinations(order, 2) if chroms[a] != chroms[b])
 
-    # n_bins here includes 2 open bins for values <lo and >hi.
+    matrix = clr.matrix(balance=clr_weight_name)
     interaction_sum = np.zeros((n_bins + 2, n_bins + 2))
-    interaction_count = np.zeros((n_bins + 2, n_bins + 2))
-
+    interaction_count = np.zeros_like(interaction_sum)
     for reg1, reg2 in supports:
+        if verbose:
+            print(f"regions {reg1} vs {reg2}")
+        if contact_type == "cis":
+            curve = _diagonal_values(groups.get_group((reg1, reg2)), expected_value_col)
+            curve[~np.isfinite(curve) | (curve == 0)] = np.nan
+            curve[:max(min_diag, 0)] = np.nan
+            if max_diag >= 0:
+                curve[max_diag + 1:] = np.nan
+            denom = curve
+        else:
+            group = groups.get_group((reg1, reg2))
+            denom = group[expected_value_col].to_numpy(dtype=float, na_value=np.nan)[0]
+            if not np.isfinite(denom) or denom == 0:
+                continue
         _accumulate(
-            interaction_sum,
-            interaction_count,
-            getmatrix,
-            digitized_tracks,
-            reg1,
-            reg2,
-            min_diag=min_diag,
-            max_diag=max_diag,
-            verbose=verbose,
+            interaction_sum, interaction_count, matrix, extents, labels, reg1, reg2, denom
         )
 
     interaction_sum += interaction_sum.T
@@ -757,21 +607,23 @@ def saddle_strength(S, C):
     1D array
     Ratios of cumulative corner interaction scores, where the saddle data is
     grouped over the AA+BB corners and AB+BA corners with increasing extent.
+    Index k uses k bins per corner. Index 0 is a zero placeholder. Missing
+    corners and a zero inter-compartment denominator give NaN.
 
     """
     m, n = S.shape
-    if m != n:
-        raise ValueError("`saddledata` should be square.")
+    if m != n or C.shape != S.shape:
+        raise ValueError("Saddle sums and counts must be square with matching shapes.")
 
     ratios = np.zeros(n)
     for k in range(1, n):
         intra_sum = np.nansum(S[0:k, 0:k]) + np.nansum(S[n - k : n, n - k : n])
         intra_count = np.nansum(C[0:k, 0:k]) + np.nansum(C[n - k : n, n - k : n])
-        intra = intra_sum / intra_count
 
         inter_sum = np.nansum(S[0:k, n - k : n]) + np.nansum(S[n - k : n, 0:k])
         inter_count = np.nansum(C[0:k, n - k : n]) + np.nansum(C[n - k : n, 0:k])
-        inter = inter_sum / inter_count
-
-        ratios[k] = intra / inter
+        if intra_count == 0 or inter_count == 0 or inter_sum == 0:
+            ratios[k] = np.nan
+        else:
+            ratios[k] = (intra_sum / intra_count) / (inter_sum / inter_count)
     return ratios

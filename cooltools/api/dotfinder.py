@@ -96,8 +96,8 @@ from ..lib.checks import (
 from ..lib.common import pool_decorator
 
 
-warnings.simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
-logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 
 observed_count_name = "count"
 expected_count_name = "exp.raw"
@@ -162,7 +162,7 @@ def recommend_kernels(binsize):
             " which is too fine for automated kernel recommendation. Provide custom kernels"
             " to proceed."
         )
-    logging.info(
+    logger.info(
         f"Using recommended donut-based kernels with w={w}, p={p} for binsize={binsize}"
     )
     # standard set of 4 kernels used in Rao et al 2014
@@ -323,7 +323,7 @@ def clust_2D_pixels(
     cluster_sizes = uniq_counts[inverse_idx]
     centroids_per_pixel = np.take(clustered_centroids, clustered_labels, axis=0)
 
-    logging.info(
+    logger.info(
         f"detected {uniq_counts.size} clusters of {uniq_counts.mean():.2f}+/-{uniq_counts.std():.2f} size"
     )
 
@@ -390,11 +390,11 @@ def tile_square_matrix(matrix_size, offset, tile_size, pad=0):
     else:
         num_tiles = matrix_size // tile_size
 
-    logging.debug(
+    logger.debug(
         f" matrix {matrix_size}X{matrix_size} to be split into {num_tiles * num_tiles} tiles of {tile_size}X{tile_size}."
     )
     if pad:
-        logging.debug(
+        logger.debug(
             f" tiles are padded (width={pad}) to enable convolution near the edges"
         )
 
@@ -614,7 +614,7 @@ def get_adjusted_expected_tile_some_nans(
             local_adjustment_factor = np.divide(KO, KE)
             Ek_raw = np.multiply(E_raw, local_adjustment_factor)
 
-            logging.debug(
+            logger.debug(
                 f"Convolution with kernel {kernel_name} is done for tile @ {io} {jo}."
             )
             peaks_df[f"la_exp.{kernel_name}.value"] = Ek_raw.ravel()
@@ -920,7 +920,7 @@ def clustering_step(
     if (
         not assigned_regions_name in scored_df.columns
     ):
-        logging.warning(
+        logger.warning(
             f"No regions assigned to the scored pixels before clustering, using chromosomes"
         )
         scored_df[assigned_regions_name] = np.where(
@@ -930,7 +930,7 @@ def clustering_step(
     pixel_clust_list = []
     scored_pixels_by_region = scored_df.groupby(assigned_regions_name, observed=True)
     for region, _df in scored_pixels_by_region:
-        logging.info(f"clustering enriched pixels in region: {region}")
+        logger.info(f"clustering enriched pixels in region: {region}")
         # Using genomic corrdinated for clustering, not bin_id
         pixel_clust = clust_2D_pixels(
             _df,
@@ -939,10 +939,10 @@ def clustering_step(
             bin2_id_name="start2",
         )
         pixel_clust_list.append(pixel_clust)
-    logging.info("Clustering is complete")
+    logger.info("Clustering is complete")
 
     if not pixel_clust_list:
-        logging.warning("No clusters found for any regions! Output will be empty")
+        logger.warning("No clusters found for any regions! Output will be empty")
         empty_output = pd.DataFrame(
             [],
             columns=list(scored_df.columns)
@@ -1085,7 +1085,7 @@ def cluster_filtering_hiccups(
         )
     )
 
-    logging.info(
+    logger.info(
         f"filtered {enrichment_fdr_comply.sum()} out of {len(centroids)} centroids to reduce the number of false-positives"
     )
 
@@ -1112,7 +1112,7 @@ def scoring_and_histogramming_step(
     In short, this pipes a scoring operation together with histogramming into a
     single pipeline of per-chunk operations/transforms.
     """
-    logging.info(f"convolving {len(tiles)} tiles to build histograms for lambda-bins")
+    logger.info(f"convolving {len(tiles)} tiles to build histograms for lambda-bins")
 
     to_score = partial(
         score_tile,
@@ -1183,7 +1183,7 @@ def scoring_and_extraction_step(
     single pipeline of per-chunk operations/transforms.
 
     """
-    logging.info(f"convolving {len(tiles)} tiles to extract enriched pixels")
+    logger.info(f"convolving {len(tiles)} tiles to extract enriched pixels")
 
     to_score = partial(
         score_tile,
@@ -1205,10 +1205,10 @@ def scoring_and_extraction_step(
     job = lambda tile: to_extract(to_score(tile))
 
     if nproc > 1:
-        logging.info(f"creating a Pool of {nproc} workers to tackle {len(tiles)} tiles")
+        logger.info(f"creating a Pool of {nproc} workers to tackle {len(tiles)} tiles")
         map_kwargs = dict(chunksize=int(np.ceil(len(tiles) / nproc)))
     else:
-        logging.info("fallback to serial implementation.")
+        logger.info("fallback to serial implementation.")
         map_kwargs = {}
         
     filtered_pix_chunks = map_functor(job, tiles, **map_kwargs)
@@ -1397,11 +1397,11 @@ def dots(
         nproc=nproc,
     )
     elapsed_time = time.perf_counter() - time_start
-    logging.info(f"Done building histograms in {elapsed_time:.3f} sec ...")
+    logger.info(f"Done building histograms in {elapsed_time:.3f} sec ...")
 
     # 2. Determine the FDR thresholds.
     threshold_df, qvalues = determine_thresholds(gw_hist, lambda_bin_fdr)
-    logging.info("Determined thresholds for every lambda-bin ...")
+    logger.info("Determined thresholds for every lambda-bin ...")
 
     # 3. Filter using FDR thresholds calculated in the histogramming step
     time_start = time.perf_counter()
@@ -1421,11 +1421,11 @@ def dots(
         bin2_id_name="bin2_id",
     )
     elapsed_time = time.perf_counter() - time_start
-    logging.info(f"Done extracting enriched pixels in {elapsed_time:.3f} sec ...")
+    logger.info(f"Done extracting enriched pixels in {elapsed_time:.3f} sec ...")
 
     # 4. Post-processing
-    logging.info(f"Begin post-processing of {len(filtered_pixels)} filtered pixels")
-    logging.info("preparing to extract needed q-values ...")
+    logger.info(f"Begin post-processing of {len(filtered_pixels)} filtered pixels")
+    logger.info("preparing to extract needed q-values ...")
 
     filtered_pixels_qvals = annotate_pixels_with_qvalues(filtered_pixels, qvalues)
     filtered_pixels_annotated = cooler.annotate(

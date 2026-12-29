@@ -11,6 +11,16 @@ from . import schemas
 from .common import make_cooler_view
 
 
+def _diagonal_values(group, value_column):
+    """Index a symmetric region's expected curve by bin distance, not row order."""
+    dist = group["dist"].to_numpy(dtype=np.int64)
+    values = group[value_column].to_numpy(dtype=float, na_value=np.nan)
+    # The caller has checked uniqueness, range and length against the Cooler.
+    ordered = np.full_like(values, np.nan)
+    ordered[dist] = values
+    return ordered
+
+
 def _is_sorted_ascending(iterable):
     # code copied from "more_itertools" package
     """Returns ``True`` if the items of iterable are in sorted order, and
@@ -124,28 +134,8 @@ def _is_expected(
         if expected_df.duplicated(subset=grouping_columns).any():
             raise ValueError(f"Values in {grouping_columns} columns must be unique")
 
-        # for trans expected, ensure pairs region1, region2 have 1 value
-        # for cis expected, ensure pairs region1, region2 have >=1 value
-        region1_col, region2_col = grouping_columns[:2]
-        for (r1, r2), df in expected_df.groupby([region1_col, region2_col]):
-            if contact_type == "trans":
-                if len(df) != 1:
-                    ValueError(
-                        f"region {r1},{r2} has more than a single value.\n"
-                        "It has to be single for trans-expected"
-                    )
-                if r1 == r2:
-                    ValueError(
-                        f"region {r1},{r2} is symmetric\n"
-                        "trans expected is caluclated for asymmetric regions only"
-                    )
-            if contact_type == "cis":
-                # generally there shoud be >1 values per region in cis-expected, but
-                # tiny regions smaller than a binsize could have 1 value
-                if len(df) < 1:
-                    ValueError(
-                        f"region {r1},{r2} has to have at least one values for cis-expected"
-                    )
+        if contact_type == "trans" and (expected_df["region1"] == expected_df["region2"]).any():
+            raise ValueError("trans expected requires distinct regions")
 
     except Exception as e:
         if raise_errors:
@@ -225,17 +215,22 @@ def _is_compatible_cis_expected(
             verify_view = (
                 make_cooler_view(verify_cooler) if verify_view is None else verify_view
             )
+            regions = verify_view.set_index("name")[["chrom", "start", "end"]]
             # check number of bins per region in cooler and expected table
             # compute # of bins by comparing matching indexes
             for (name1, name2), group in expected_df.groupby(["region1", "region2"]):
                 n_diags_expected = len(group)
                 if name1 == name2:
-                    region = verify_view.set_index("name").loc[name1]
+                    # Schema checks above ensure unique integral distances.
+                    dist = group["dist"].to_numpy(dtype=np.int64)
+                    if dist.min() != 0 or dist.max() != n_diags_expected - 1:
+                        raise ValueError("cis expected distances must cover 0 through n_bins - 1")
+                    region = regions.loc[name1]
                     lo, hi = verify_cooler.extent(region)
                     n_diags_cooler = hi - lo
                 else:
-                    region1 = verify_view.set_index("name").loc[name1]
-                    region2 = verify_view.set_index("name").loc[name2]
+                    region1 = regions.loc[name1]
+                    region2 = regions.loc[name2]
                     lo1, hi1 = verify_cooler.extent(region1)
                     lo2, hi2 = verify_cooler.extent(region2)
                     if not _is_sorted_ascending([lo1, hi1, lo2, hi2]):
@@ -313,14 +308,15 @@ def _is_compatible_trans_expected(
             verify_view = (
                 make_cooler_view(verify_cooler) if verify_view is None else verify_view
             )
+            regions = verify_view.set_index("name")[["chrom", "start", "end"]]
             # check number of bins per region in cooler and expected table
             # compute # of bins by comparing matching indexes
             for (name1, name2), group in expected_df.groupby(["region1", "region2"]):
                 n_valid_expected = group["n_valid"].iat[
                     0
                 ]  # extract single `n_valid` from group
-                region1 = verify_view.set_index("name").loc[name1]
-                region2 = verify_view.set_index("name").loc[name2]
+                region1 = regions.loc[name1]
+                region2 = regions.loc[name2]
                 lo1, hi1 = verify_cooler.extent(region1)
                 lo2, hi2 = verify_cooler.extent(region2)
                 if not _is_sorted_ascending([lo1, hi1, lo2, hi2]):

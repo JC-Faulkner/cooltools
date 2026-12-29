@@ -7,7 +7,6 @@ import sys
 import pandas as pd
 import numpy as np
 import cooler
-import bioframe
 from .. import api
 
 import click
@@ -46,7 +45,7 @@ from . import cli
 @click.option(
     "--min-dist",
     help="Minimal distance between bins to consider, bp. If negative, removes"
-    "the first two diagonals of the data. Ignored with --contact-type trans.",
+    "the first three diagonals of the data. Ignored with --contact-type trans.",
     type=int,
     default=-1,
     show_default=True,
@@ -63,7 +62,7 @@ from . import cli
     "-n",
     "--n-bins",
     help="Number of bins for digitizing track values.",
-    type=int,
+    type=click.IntRange(min=1),
     default=50,
     show_default=True,
 )
@@ -84,7 +83,7 @@ from . import cli
     help="Low and high values used for quantile bins of genome-wide track values,"
     "e.g. if `qrange`=(0.02, 0.98) the lower bin would "
     "start at the 2nd percentile and the upper bin would end at the 98th "
-    "percentile of the genome-wide signal. "
+    "percentile of the genome-wide signal. The default uses all quantiles (0, 1). "
     "Use to prevent the extreme track values from exploding the bin range.",
     type=(float, float),
     default=(None, None),
@@ -99,7 +98,7 @@ from . import cli
 )
 @click.option(
     "--strength/--no-strength",
-    help="Compute and save compartment 'saddle strength' profile",
+    help="Compute corner ratios excluding outliers. Index k uses k bins per corner.",
     is_flag=True,
     default=False,
 )
@@ -232,13 +231,6 @@ def saddle(
     else:
         view_df = read_viewframe_from_file(view, clr, check_sorting=True)
 
-    track_view_df = bioframe.make_viewframe(
-        [
-            (group.chrom.iloc[0], np.nanmin(group.start), np.nanmax(group.end))
-            for i, group in track.reset_index().groupby("chrom")
-        ]
-    )
-
     expected_summary_cols = [
         expected_value_col,
     ]
@@ -270,6 +262,8 @@ def saddle(
         vrange = None
     if qrange[0] is None:
         qrange = None
+    if qrange is None and vrange is None:
+        qrange = (0.0, 1.0)
     if (qrange is not None) and (vrange is not None):
         raise ValueError("only one of vrange or qrange can be supplied")
 
@@ -306,7 +300,7 @@ def saddle(
         max_diag=max_diag,
         verbose=verbose,
     )
-    saddledata = S / C
+    saddledata = np.divide(S, C, out=np.full_like(S, np.nan), where=C > 0)
 
     to_save = dict(
         saddledata=saddledata,
@@ -316,9 +310,10 @@ def saddle(
     )
 
     if strength:
-        ratios = api.saddle.saddle_strength(S, C)
-        ratios = ratios[1:-1]  # drop outlier bins
-        to_save["saddle_strength"] = ratios
+        # Removing outliers after computing cumulative corners still biases every ratio.
+        to_save["saddle_strength"] = api.saddle.saddle_strength(
+            S[1:-1, 1:-1], C[1:-1, 1:-1]
+        )
 
     np.savez(out_prefix + ".saddledump", **to_save)  # .npz auto-added
     digitized_track.to_csv(out_prefix + ".digitized.tsv", sep="\t", index=False)

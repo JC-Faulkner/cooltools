@@ -6,7 +6,8 @@ import pandas as pd
 from ..lib.checks import is_compatible_viewframe
 import logging
 
-logging.basicConfig(level=logging.INFO)
+
+logger = logging.getLogger(__name__)
 
 
 def _generate_adjusted_chunks(
@@ -28,7 +29,7 @@ def _generate_adjusted_chunks(
                 chunk[["bin1_id", "bin2_id"]].astype(int)
             )
             yield chunk.reset_index(drop=True)
-        logging.info(f"Processed {i1/npixels*100:.2f}% pixels")
+        logger.info(f"Processed {i1/npixels*100:.2f}% pixels")
 
 
 def _adjust_start_end(chromdf):
@@ -101,7 +102,7 @@ def rearrange_bins(
         [_adjust_start_end(group)
          for _, group in bins_new.groupby("chrom", observed=True)]
     ).sort_index().drop(columns=["length", "view_region"])
-    logging.info("Rearranged bins")
+    logger.info("Rearranged bins")
     bin_mapping = {old_id: -1 for old_id in bins_old["old_id"].astype(int)}
     bin_mapping.update(
         {
@@ -109,7 +110,7 @@ def rearrange_bins(
             for old_id, new_id in zip(bins_new["old_id"].astype(int), bins_new.index)
         }
     )
-    logging.info("Created bin mapping")
+    logger.info("Created bin mapping")
     bins_new = bins_new.drop(columns=["old_id"])
     return bins_new, bin_mapping
 
@@ -170,7 +171,7 @@ def rearrange_cooler(
     if new_chrom_col is None:
         new_chrom_col = "new_chrom"
         if new_chrom_col in view_df.columns:
-            logging.warn(
+            logger.warning(
                 "new_chrom_col is not provided, but new_chrom column exists."
                 " Pre-existing new_chrom column will not be used."
             )
@@ -185,7 +186,7 @@ def rearrange_cooler(
     if orientation_col is None:
         orientation_col = "strand"
         if orientation_col in view_df.columns:
-            logging.warn(
+            logger.warning(
                 "orientation_col is not provided, but strand column exists."
                 " Pre-existing strand column will not be used."
             )
@@ -202,7 +203,7 @@ def rearrange_cooler(
     bins_new, bin_mapping = rearrange_bins(
         bins_old, view_df, new_chrom_col=new_chrom_col, orientation_col=orientation_col
     )
-    logging.info("Creating a new cooler")
+    logger.info("Creating a new cooler")
     cooler.create_cooler(
         out_cooler,
         bins_new,
@@ -215,4 +216,4 @@ def rearrange_cooler(
         mode=mode,
         mergebuf=int(1e9),
     )
-    logging.info(f"Created a new cooler at {out_cooler}")
+    logger.info(f"Created a new cooler at {out_cooler}")

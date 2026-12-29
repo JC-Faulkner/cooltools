@@ -1,8 +1,5 @@
-import re
 import logging
-
-logging.basicConfig(level=logging.INFO)
-
+import re
 import warnings
 from functools import partial
 
@@ -17,6 +14,9 @@ from ..lib import peaks, numutils
 
 from ..lib.checks import is_compatible_viewframe, is_cooler_balanced
 from ..lib.common import make_cooler_view, pool_decorator, _read_cooler_attrs
+
+
+logger = logging.getLogger(__name__)
 
 
 def get_n_pixels(bad_bin_mask, window=10, ignore_diags=2):
@@ -93,7 +93,7 @@ def insul_diamond(
         If True, normalize the insulation score by its NaN-median.
     clr_weight_name : str or None
         Name of balancing weight column from the cooler to use.
-        Using raw unbalanced data is not supported for insulation.
+        Use None to calculate scores from raw counts without masking pixels.
     """
     lo_bin_id = bins.index.min()
     hi_bin_id = bins.index.max() + 1
@@ -138,6 +138,14 @@ def insul_diamond(
             score /= np.nanmedian(score)
 
     return score, n_pixels, sum_balanced, sum_counts
+
+
+def _normalize_windows(window_bp):
+    windows = np.atleast_1d(np.asarray(window_bp, dtype=int))
+    if windows.ndim != 1 or windows.size == 0 or np.any(windows <= 0):
+        raise ValueError("window_bp must contain one or more positive window sizes")
+    return windows
+
 
 @pool_decorator
 def calculate_insulation_score(
@@ -231,9 +239,7 @@ def calculate_insulation_score(
     else:
         raise ValueError(f"ignore_diags must be int or None, got {ignore_diags}")
 
-    if np.isscalar(window_bp):
-        window_bp = [window_bp]
-    window_bp = np.array(window_bp, dtype=int)
+    window_bp = _normalize_windows(window_bp)
 
     bad_win_sizes = window_bp % bin_size != 0
     if np.any(bad_win_sizes):
@@ -290,7 +296,7 @@ def _get_region_insulation(
     )
 
     if verbose:
-        logging.info(f"Processing region {name}")
+        logger.info(f"Processing region {name}")
 
     if min_dist_bad_bin:
         ins_region = ins_region.assign(
@@ -353,8 +359,6 @@ def find_boundaries(
         annotation of regions (required),
         the number of valid pixels per diamond and (optionally) the mask
         of bad bins. Normally, this should be an output of calculate_insulation_score.
-    view_df : bioframe.viewframe or None
-        Viewframe for independent boundary calls for regions
     min_frac_valid_pixels : float
         The minimal fraction of valid pixels in a diamond to be used in
         boundary picking and prominence calculation.
@@ -370,25 +374,18 @@ def find_boundaries(
     Returns
     -------
     ins_table : pandas.DataFrame
-        A bin table with appended columns with boundary prominences.
+        A copy of the bin table with appended columns with boundary prominences.
     """
 
-    if min_dist_bad_bin:
-        ins_table = pd.concat(
-            [
-                df.assign(dist_bad_bin=numutils.dist_to_mask(df[is_bad_bin_key]))
-                for region, df in ins_table.groupby("region")
-            ]
-        )
-
     if "{WINDOW}" in log2_ins_key:
-        windows = set()
-        for col in ins_table.columns:
-            m = re.match(log2_ins_key.format(WINDOW=r"(\d+)"), col)
-            if m:
-                windows.add(int(m.groups()[0]))
+        pattern = re.compile(re.escape(log2_ins_key).replace(r"\{WINDOW\}", r"(\d+)"))
+        windows = [
+            match[1]
+            for col in ins_table.columns
+            if isinstance(col, str) and (match := pattern.fullmatch(col))
+        ]
     else:
-        windows = set([None])
+        windows = [None]
 
     min_valid_pixels = {
         win: ins_table[n_valid_pixels_key.format(WINDOW=win)].max()
@@ -396,13 +393,14 @@ def find_boundaries(
         for win in windows
     }
 
-    dfs = []
-    index_name = ins_table.index.name
-    sorting_order = ins_table.index.values
-    ins_table.index.name = "sorting_index"
-    ins_table.reset_index(drop=False, inplace=True)
-    for region, df in ins_table.groupby("region"):
-        df = df.sort_values(["start"])  # Force sorting by the bin start coordinate
+    # Track row positions independently of the caller's index labels.
+    result = ins_table.reset_index(drop=True).sort_values("start", kind="stable")
+    regions = result.groupby("region", sort=False, observed=True)
+    if min_dist_bad_bin:
+        result["dist_bad_bin"] = regions[is_bad_bin_key].transform(numutils.dist_to_mask)
+
+    strengths = {win: np.full(len(result), np.nan) for win in windows}
+    for _, df in regions:
         for win in windows:
             mask = (
                 df[n_valid_pixels_key.format(WINDOW=win)].values
@@ -414,24 +412,13 @@ def find_boundaries(
 
             ins_track = df[log2_ins_key.format(WINDOW=win)].values[mask]
             poss, proms = peaks.find_peak_prominence(-ins_track)
-            ins_prom_track = np.zeros_like(ins_track) * np.nan
-            ins_prom_track[poss] = proms
+            strengths[win][df.index.to_numpy()[mask][poss]] = proms
 
-            if win is not None:
-                bs_key = f"boundary_strength_{win}"
-            else:
-                bs_key = "boundary_strength"
-
-            df[bs_key] = np.nan
-            df.loc[mask, bs_key] = ins_prom_track
-
-        dfs.append(df)
-
-    df = pd.concat(dfs)
-    df = df.set_index("sorting_index")  # Restore original sorting order and name
-    df.index.name = index_name
-    df = df.loc[sorting_order, :]
-    return df
+    result = result.sort_index().set_axis(ins_table.index)
+    for win, values in strengths.items():
+        key = "boundary_strength" if win is None else f"boundary_strength_{win}"
+        result[key] = values
+    return result
 
 
 def _insul_diamond_dense(mat, window=10, ignore_diags=2, norm_by_median=True):
@@ -669,18 +656,15 @@ def insulation(
         except Exception as e:
             raise ValueError("view_df is not a valid viewframe or incompatible") from e
 
-    if threshold == "Li":
-        thresholding_func = lambda x: x >= threshold_li(x)
-    elif threshold == "Otsu":
-        thresholding_func = lambda x: x >= threshold_otsu(x)
-    else:
+    window_bp = _normalize_windows(window_bp)
+    threshold_func = {"Li": threshold_li, "Otsu": threshold_otsu}.get(threshold)
+    if threshold_func is None:
         try:
-            thr = float(threshold)
-            thresholding_func = lambda x: x >= thr
-        except ValueError:
+            threshold = float(threshold)
+        except (TypeError, ValueError) as e:
             raise ValueError(
                 "Insulating boundary strength threshold can be Li, Otsu or a float"
-            )
+            ) from e
     ins_table = calculate_insulation_score(
         clr,
         view_df=view_df,
@@ -700,9 +684,13 @@ def insulation(
         min_dist_bad_bin=min_dist_bad_bin,
     )
     for win in window_bp:
-        strong_boundaries = thresholding_func(
-            ins_table[f"boundary_strength_{win}"].values
-        )
+        strengths = ins_table[f"boundary_strength_{win}"].to_numpy()
+        valid = np.isfinite(strengths)
+        strong_boundaries = np.zeros(len(strengths), dtype=bool)
+        if valid.any():
+            values = strengths[valid]
+            cutoff = threshold_func(values) if threshold_func is not None else threshold
+            strong_boundaries[valid] = values >= cutoff
         ins_table[f"is_boundary_{win}"] = strong_boundaries
 
     return ins_table

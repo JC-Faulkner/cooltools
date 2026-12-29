@@ -1,17 +1,22 @@
 import os.path as op
 
+import cooler
 import numpy as np
 import pandas as pd
+import pytest
 from click.testing import CliRunner
+from skimage.filters import threshold_li, threshold_otsu
+
 from cooltools.cli import cli
 
 from cooltools.api.insulation import (
     calculate_insulation_score,
     find_boundaries,
     insul_diamond,
+    insulation,
     _find_insulating_boundaries_dense,
 )
-import cooler
+
 
 def test_insulation_cli(request, tmpdir):
 
@@ -19,8 +24,10 @@ def test_insulation_cli(request, tmpdir):
     window = 10_000_000
     out_prefix = op.join(tmpdir, "CN.insulation.tsv")
     runner = CliRunner()
-    result = runner.invoke(cli, ["insulation", "-o", out_prefix, in_cool, window])
-    assert result.exit_code == 1
+    result = runner.invoke(cli, ["insulation", "-o", out_prefix, in_cool, str(window)])
+    assert result.exit_code == 0, result.exception
+    table = pd.read_csv(out_prefix, sep="\t")
+    assert table[f"log2_insulation_score_{window}"].notna().any()
 
 
 def test_insulation_cli_nobalance(request, tmpdir):
@@ -38,12 +45,80 @@ def test_insulation_cli_nobalance(request, tmpdir):
             "--clr-weight-name",
             "",
             "--ignore-diags",
-            1,
+            "1",
             in_cool,
-            window,
+            str(window),
         ],
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 0, result.exception
+    table = pd.read_csv(out_prefix, sep="\t")
+    assert table[f"log2_insulation_score_{window}"].notna().any()
+    assert not table["is_bad_bin"].any()
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [([], "Missing argument 'WINDOW'"), (["--bigwig", "10000000"], "--output")],
+)
+def test_insulation_cli_rejects_incomplete_arguments(options, message):
+    result = CliRunner().invoke(cli, ["insulation", "unused.cool", *options])
+    assert result.exit_code == 2
+    assert message in result.output
+
+
+@pytest.mark.parametrize(
+    "windows, threshold, threshold_func",
+    [(10_000_000, "Li", threshold_li), (["10_000_000", 1_000_000], "Otsu", threshold_otsu)],
+)
+def test_insulation_thresholds_with_sparse_boundary_scores(
+    request, windows, threshold, threshold_func
+):
+    clr = cooler.Cooler(op.join(request.fspath.dirname, "data/CN.mm9.1000kb.cool"))
+    table = insulation(clr, windows, threshold=threshold)
+    strengths = table["boundary_strength_10000000"]
+    assert strengths.isna().any() and strengths.notna().any()
+    cutoff = threshold_func(strengths.dropna().to_numpy())
+    np.testing.assert_array_equal(table["is_boundary_10000000"], strengths >= cutoff)
+    if isinstance(windows, list):
+        assert table["boundary_strength_1000000"].isna().all()
+        assert not table["is_boundary_1000000"].any()
+
+
+def test_find_boundaries_preserves_rows_and_uses_genomic_order():
+    table = pd.DataFrame(
+        {
+            "region": ["r"] * 7,
+            "start": np.arange(7),
+            "is_bad_bin": [True, False, False, False, False, False, False],
+            "log2_insulation_score_10": [0.0, 2.0, 0.0, 2.0, -2.0, 2.0, 0.0],
+            "n_valid_pixels_10": np.ones(7),
+        }
+    ).iloc[[4, 1, 5, 0, 3, 2, 6]]
+    table.index = pd.Index([7, 7, 3, 2, 2, 5, 5], name="bin_id")
+    original = table.copy()
+
+    result = find_boundaries(table, min_dist_bad_bin=2)
+
+    pd.testing.assert_frame_equal(table, original)
+    pd.testing.assert_frame_equal(result[original.columns], original)
+    np.testing.assert_array_equal(result["dist_bad_bin"], [3, 1, 2, 0, 3, 2, 1])
+    np.testing.assert_allclose(result["boundary_strength_10"], [4, *[np.nan] * 6])
+
+
+def test_find_boundaries_does_not_modify_input():
+    table = pd.DataFrame(
+        {
+            "region": ["r"],
+            "start": [0],
+            "log2_insulation_score_10": [0.0],
+            "n_valid_pixels_10": [1],
+        }
+    )
+    original = table.copy()
+
+    find_boundaries(table)
+
+    pd.testing.assert_frame_equal(table, original)
 
 
 def test_calculate_insulation_score(request):

@@ -1,3 +1,5 @@
+import gzip
+
 import pandas as pd
 import numpy as np
 import cooler
@@ -10,8 +12,62 @@ from ..lib.io import read_viewframe_from_file, read_expected_from_file
 import click
 from functools import partial
 from . import cli
-from .util import sniff_for_header, validate_csv
+from .util import validate_csv
 import h5py
+
+
+BED_COLUMNS = ["chrom", "start", "end"]
+BEDPE_COLUMNS = ["chrom1", "start1", "end1", "chrom2", "start2", "end2"]
+
+
+def _read_features(path, format):
+    opener = gzip.open if path.endswith((".gz", ".bgz")) else open
+    with opener(path, "rt") as stream:
+        for line in stream:
+            if line.strip() and not line.startswith("#"):
+                fields = line.rstrip("\r\n").split("\t")
+                break
+        else:
+            raise click.BadParameter(
+                "Pileup requires at least one feature", param_hint="FEATURES_PATH"
+            )
+
+        header = set(BED_COLUMNS).issubset(fields) or set(BEDPE_COLUMNS).issubset(fields)
+        if format == "auto":
+            if header:
+                format = "bedpe" if set(BEDPE_COLUMNS).issubset(fields) else "bed"
+            elif len(fields) >= 6:
+                try:
+                    int(fields[4])
+                    int(fields[5])
+                    format = "bedpe"
+                except ValueError:
+                    format = "bed"
+            else:
+                format = "bed"
+
+        columns = BEDPE_COLUMNS if format == "bedpe" else BED_COLUMNS
+        dtypes = {
+            name: str if name.startswith("chrom") else np.int64 for name in columns
+        }
+        stream.seek(0)
+        if header:
+            features = pd.read_table(stream, comment="#", usecols=columns, dtype=dtypes)
+        else:
+            features = pd.read_table(
+                stream,
+                comment="#",
+                header=None,
+                usecols=range(len(columns)),
+                names=columns,
+                dtype=dtypes,
+            )
+
+    if features.empty:
+        raise click.BadParameter(
+            "Pileup requires at least one feature", param_hint="FEATURES_PATH"
+        )
+    return features
 
 
 @cli.command()
@@ -43,13 +99,13 @@ import h5py
 )
 @click.option(
     "--features-format",
-    help="Input features format.",
+    help="Input format for plain or gzip-compressed BED or BEDPE files.",
     default="auto",
     type=click.Choice(["auto", "BED", "BEDPE"], case_sensitive=False),
 )
 @click.option(
     "--clr-weight-name",
-    help="Use balancing weight with this name.",
+    help="Use balancing weights with this name. Pass an empty string to use raw counts.",
     type=str,
     default="weight",
     show_default=True,
@@ -120,7 +176,7 @@ def pileup(
     """
     Perform retrieval of the snippets from .cool file.
 
-    COOL_PATH : The paths to a .cool file with a balanced Hi-C map. Use the
+    COOL_PATH : The path to a .cool file with a Hi-C map. Use the
     '::' syntax to specify a group path in a multicooler file.
 
     FEATURES_PATH : the path to a BED or BEDPE-like file that contains features for snipping windows.
@@ -132,50 +188,7 @@ def pileup(
     clr = cooler.Cooler(cool_path)
     cooler_view_df = make_cooler_view(clr)
 
-    buf, names = sniff_for_header(features)
-    if features_format.lower() == "bedpe":
-        default_cols = [0, 1, 2, 3, 4, 5]
-        bedpe_cols = ["chrom1", "start1", "end1", "chrom2", "start2", "end2"]
-        dtypes = {
-            "chrom1": str,
-            "start1": np.int64,
-            "end1": np.int64,
-            "chrom2": str,
-            "start2": np.int64,
-            "end2": np.int64,
-        }
-        if names is None:
-            kwargs = dict(
-                header=None,
-                usecols=default_cols,
-                dtype=dtypes,
-                names=bedpe_cols,
-            )
-        else:
-            if len(names) < 6:
-                raise ValueError("Too few columns for BEDPE")
-            kwargs = dict(header="infer", usecols=bedpe_cols, dtype=dtypes)
-
-    elif features_format.lower() == "bed":
-        default_cols = [0, 1, 2]
-        bed_cols = ["chrom", "start", "end"]
-        dtypes = {"chrom": str, "start": np.int64, "end": np.int64}
-        if names is None:
-            kwargs = dict(
-                header=None, usecols=default_cols, names=bed_cols, dtype=dtypes
-            )
-        else:
-            if len(names) < 3:
-                raise ValueError("Too few columns for BED")
-            kwargs = dict(header="infer", usecols=bed_cols, dtype=dtypes)
-
-    else:
-        raise NotImplementedError(
-            "Automatic detection of features format is not implemented yet. "
-            "Please provide BED or BEDPE as --features-format"
-        )
-
-    features_df = pd.read_table(buf, comment="#", **kwargs)
+    features_df = _read_features(features, features_format.lower())
 
     if view is None:
         view_df = cooler_view_df
@@ -206,13 +219,13 @@ def pileup(
         expected_df=expected,
         expected_value_col=expected_value_col,
         flank=flank,
-        min_diag=ignore_diags,
-        clr_weight_name=clr_weight_name,
+        min_diag="auto" if ignore_diags is None else ignore_diags,
+        clr_weight_name=clr_weight_name or None,
         nproc=nproc,
     )
 
     aggregate = aggregate.lower()
-    if aggregate is None or aggregate == "mean" or aggregate == "none":
+    if aggregate in ("mean", "none"):
         agg_func = np.nanmean
     elif aggregate == "median":
         agg_func = np.nanmedian
@@ -227,7 +240,12 @@ def pileup(
             f"Aggregation mode {aggregate} not supported. Please use mean/median/min/max/std."
         )
 
-    pileup = agg_func(stack, axis=0)
+    # Masked diagonals and out-of-view windows may have no observations.
+    pileup = np.full(stack.shape[1:], np.nan)
+    for row, values in enumerate(stack.transpose(1, 0, 2)):
+        present = (~np.isnan(values)).any(axis=0)
+        if present.any():
+            pileup[row, present] = agg_func(values[:, present], axis=0)
 
     if out_format.lower() == "npz":
         if store_snips:
@@ -235,7 +253,7 @@ def pileup(
         else:
             np.savez(out, pileup=pileup)
     elif out_format.lower() == "hdf5":
-        h5 = h5py.File(out, "w")
-        h5.create_dataset("pileup", data=pileup)
-        if store_snips:
-            h5.create_dataset("stack", data=stack)
+        with h5py.File(out, "w") as h5:
+            h5.create_dataset("pileup", data=pileup)
+            if store_snips:
+                h5.create_dataset("stack", data=stack)

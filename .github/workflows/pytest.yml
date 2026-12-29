@@ -13,6 +13,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        numpy: ["1.26.4", "2.5.2"]
+    env:
+      NUMPY_VERSION: ${{ matrix.numpy }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +27,9 @@ jobs:
       - name: Install the tested dependency set and build the package
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -c constraints-cfizz.txt . pytest
+          sed "s/^numpy==.*/numpy==$NUMPY_VERSION/" constraints-cfizz.txt > "$RUNNER_TEMP/runtime.txt"
+          python -m pip install -c "$RUNNER_TEMP/runtime.txt" . pytest
+          python -c 'import numpy, os; assert numpy.__version__ == os.environ["NUMPY_VERSION"]'
           python -m pip check
           cooltools --version
       - name: Test the installed package outside the checkout

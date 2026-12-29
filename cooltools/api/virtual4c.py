@@ -1,7 +1,5 @@
 import logging
 
-logging.basicConfig(level=logging.INFO)
-
 from functools import partial
 
 import numpy as np
@@ -12,6 +10,8 @@ import bioframe
 from ..lib.checks import is_cooler_balanced
 from ..lib.common import pool_decorator
 
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_profile(chrom, clr, clr_weight_name, viewpoint):
@@ -116,7 +116,7 @@ def virtual4c(
     # Concatenate all chrompsome dfs into one
     v4c = pd.concat(counts, ignore_index=True)
     if v4c.shape[0] == 0:
-        logging.warn(f"No contacts found for viewpoint {viewpoint}")
+        logger.warning(f"No contacts found for viewpoint {viewpoint}")
         v4c = clr.bins()[:][["chrom", "start", "end"]]
         v4c[colname] = np.nan
     else:

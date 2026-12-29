@@ -111,3 +111,17 @@ def test_align_track_with_cooler(request, tmpdir):
         )["value"].sum()
         == 10
     )
+
+
+def test_align_track_with_cooler_exact_partial_terminal_bin(tmp_path):
+    bins = pd.DataFrame({"chrom": ["chr1", "chr1"], "start": [0, 10], "end": [10, 13]})
+    pixels = pd.DataFrame({"bin1_id": [0], "bin2_id": [1], "count": [1]})
+    path = str(tmp_path / "partial.cool")
+    cooler.create_cooler(path, bins, pixels)
+    clr = cooler.Cooler(path)
+    track = bins.iloc[[-1]].assign(GC=0.43)
+
+    aligned = cooltools.lib.align_track_with_cooler(
+        track, clr, clr_weight_name=None, check_bin_ends=True
+    )
+    pd.testing.assert_series_equal(aligned["value"], pd.Series([float("nan"), 0.43], name="value"))

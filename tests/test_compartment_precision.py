@@ -7,6 +7,7 @@ from scipy.sparse.linalg import ArpackNoConvergence
 import cooler
 from cooltools.api.eigdecomp import cis_eig, eigs_cis, _phase_eigs
 from cooltools.lib import numutils, _compartment
+from cooltools.lib.common import align_track_with_cooler
 
 
 def reference(matrix, ignored, percentile, n_eigs):
@@ -87,6 +88,17 @@ def test_zero_matrix_small_matrix_and_support_mask():
         assert np.isnan(values[8:]).all()
 
 
+@pytest.mark.parametrize("backend", ["dense", "sparse"])
+def test_symmetry_uses_each_contact_pair(backend):
+    matrix = np.ones((10, 10))
+    matrix[0, 0] = 1e9
+    matrix[2, 6] = 1.1
+    if backend == "sparse":
+        matrix = sparse.csr_matrix(matrix)
+    with pytest.raises(ValueError, match="must be symmetric"):
+        cis_eig(matrix, backend=backend)
+
+
 def test_reproducible_solver_and_failed_convergence(monkeypatch):
     rng = np.random.default_rng(19)
     matrix = rng.poisson(3, (90, 90)).astype(float)
@@ -146,6 +158,41 @@ def test_auto_sparse_fetch_and_track_validation(small_cooler, monkeypatch):
         _, vectors, qc = eigs_cis(clr, track, return_diagnostics=True)
     assert np.isfinite(vectors["E1"]).all()
     assert np.isnan(qc.loc[0, "E1_phasing_spearman"])
+
+
+@pytest.mark.parametrize("weight_name", ["weight", "value"])
+def test_phasing_track_uses_signal_when_cooler_contains_value(small_cooler, weight_name):
+    clr, bins = small_cooler
+    with clr.open("r+") as group:
+        group["bins"].create_dataset("value", data=np.ones(len(bins)))
+        group["bins"][weight_name][8] = np.nan
+    track = bins.set_axis(["chr", "from", "to"], axis="columns")
+    track["GC"] = np.linspace(0.3, 0.7, len(bins))
+
+    aligned = align_track_with_cooler(track, clr, clr_weight_name=weight_name)
+
+    expected = track["GC"].copy()
+    expected.iloc[8] = np.nan
+    pd.testing.assert_series_equal(aligned["value"], expected.rename("value"))
+    track = track.assign(value=-1, end_=0, _merge="extra")
+    pd.testing.assert_frame_equal(
+        align_track_with_cooler(track, clr, clr_weight_name=weight_name), aligned
+    )
+
+
+def test_phasing_track_checks_shifted_starts_in_selected_view(small_cooler):
+    clr, bins = small_cooler
+    track = bins.drop(index=[21, 51]).assign(GC=lambda df: np.linspace(0.3, 0.7, len(df)))
+    view = pd.DataFrame({"chrom": ["chr1"], "start": [0], "end": [1250000],
+                         "name": ["left"]})
+    track.loc[50, ["start", "end"]] += 1  # Outside the selected view.
+    track.loc[52, "end"] -= 1
+    _, vectors = eigs_cis(clr, track, view_df=view, n_eigs=1)
+    assert np.isfinite(vectors["E1"]).all()
+
+    track.loc[20, ["start", "end"]] += 1
+    with pytest.raises(ValueError, match="bin starts"):
+        eigs_cis(clr, track, view_df=view, n_eigs=1)
 
 
 def test_view_edges_and_column_order(small_cooler):

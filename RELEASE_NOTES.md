@@ -6,6 +6,25 @@ authorship. Version **0.8.0** identifies this independently maintained derivativ
 not an official Open2C release. Install from this repository; the upstream PyPI
 project is a separate distribution channel.
 
+## Maintenance update (2026-12-29)
+
+- Compartment phasing now reads the supplied signal even when the Cooler has a
+  bin annotation called `value`. Strict alignment rejects shifted intervals in
+  the selected view. Dense and sparse symmetry checks use the same tolerance.
+- Insulation accepts scalar windows. Missing boundary scores are excluded from
+  threshold estimation. Duplicate bin IDs retain their input order.
+- Pileup reads plain and gzip-compressed BED and BEDPE files. For raw counts,
+  pass `--clr-weight-name ""`. To retain the main diagonal use `--ignore-diags 0`.
+  Omitting the option uses the balancing metadata or a fallback of two diagonals.
+  With `flank=None`, partial terminal bins are included.
+- Cis O/E curves are indexed by the `dist` column. Undefined expectations
+  yield missing signal. Saddle calculations now read the Cooler in row blocks.
+  The upper edge belongs to the final signal bin. The CLI defaults to the full
+  quantile range and excludes outliers before calculating corner strengths.
+  In the strength profile, index k corresponds to corners of width k. Index
+  zero is reserved. Results from previous builds can differ for these cases.
+- Importing the library leaves host logging and pandas warning settings intact.
+
 ## Changes
 
 - Compatibility with cooler 0.12.1: public metadata access, regional dotfinder
@@ -26,12 +45,18 @@ in the cfizz project; installing this package does not update cfizz itself.
 
 ## Validation and performance
 
-The computational source was validated locally with CPython 3.12.15, NumPy 1.26.4
-and cooler 0.12.1. The installed-build validation included 173 cooltools tests,
-12 companion cfizz quality tests, 23 existing cfizz integration tests, and
-real-data 25/100 kb smoke checks. A separate compatibility run passed 77 related
-tests with cooler 0.10.4. These are local results, not a claim about unrun GitHub CI
-or every version in the declared dependency ranges.
+The same CPython 3.12 Linux wheel passed 222 cooltools and 61 cfizz tests on
+each of NumPy 1.26.4 and 2.5.2 with cooler 0.12.1. The two runtimes reproduced
+the reference compartment labels for all 200 bins at 100 kb and all 800 bins
+at 25 kb in a human HFF chr1 0–20 Mb subset. These comparisons check numerical
+consistency. They do not measure biological accuracy or genome-wide performance.
+
+With NumPy 1.26.4 on that subset, the cfizz cis saddle calculation with 98
+signal bins and one worker took 0.14 s at 100 kb and 0.20 s at 25 kb. The
+previous local installation took 0.92 s and 1.04 s respectively. Timings are
+medians of three warm runs. Counts matched exactly and the largest difference
+in accumulated O/E was below 3e-12. See the earlier benchmark notes for the
+separate compartment measurements below.
 
 On the recorded 8000-bin synthetic compartment input, the new automatic sparse
 path took 1.604 s versus 12.540 s for the previous local build, with process peak
@@ -47,6 +72,3 @@ headers and Cython 3 to use the same wheel with NumPy 1.26.4 and 2.5.2.
 Python 3.13+, future cooler versions and other platforms need separate validation. A/B interpretation
 requires a meaningful phasing track; deterministic numerical signs alone do not
 identify A and B compartments.
-
-The NumPy update changes packaging requirements and preserves the computational code. Upstream PyPI publishing workflows
-are restricted to the upstream repository and do not publish this derivative.

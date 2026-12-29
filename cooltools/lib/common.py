@@ -7,6 +7,9 @@ from functools import wraps
 import logging
 
 
+logger = logging.getLogger(__name__)
+
+
 def _read_cooler_attrs(clr, path):
     """Read a detached attribute dictionary through the public Cooler API.
 
@@ -453,8 +456,9 @@ def align_track_with_cooler(
         Default True, so NaN values are treated as not assigned.
         False means that NaN values are treated as assigned.
     check_bin_ends : bool
-        Require matched intervals to have exactly the cooler bin ends. Default
-        False retains the general helper's historical partial-terminal-bin support.
+        Require each submitted interval overlapping the view to match a cooler
+        bin's start and end exactly. By default, alignment uses bin starts and
+        infers the track resolution from the median interval width.
 
     Returns
     -------
@@ -471,35 +475,23 @@ def align_track_with_cooler(
     except Exception as e:
         raise ValueError("invalid input track") from e
 
-    # since tracks are currently allowed to have flexible column names
-    c, s, e, v = track.columns[:4]
-    if track.duplicated([c, s]).any():
+    coordinates = ["chrom", "start", "end"]
+    track = track.iloc[:, :4].set_axis([*coordinates, "value"], axis="columns")
+    if track.duplicated(["chrom", "start"]).any():
         raise ValueError("phasing track contains duplicate chromosome/start bins")
 
-    # using median to allow for shorter / longer last bin on any chromosome
-    track_bin_width = int((track[e] - track[s]).median())
-    if not (track_bin_width == clr.binsize):
-        raise ValueError(
-            "mismatch between track and cooler bin size, check track resolution"
-        )
+    join_columns = coordinates
+    if not check_bin_ends:
+        # The median allows a shorter or longer last bin on each chromosome.
+        track_bin_width = int((track["end"] - track["start"]).median())
+        if track_bin_width != clr.binsize:
+            raise ValueError(
+                "mismatch between track and cooler bin size, check track resolution"
+            )
+        join_columns = coordinates[:2]
 
-    clr_track = (
-        (clr.bins()[:])
-        .copy()
-        .merge(
-            track.rename(columns={c: "chrom", s: "start", e: "end", v: "value"}),
-            how="left",
-            on=["chrom", "start"],
-            suffixes=("", "_"),
-            indicator=True,
-            validate="one_to_one",
-        )
-    )
-
-    matched = clr_track["_merge"] == "both"
-    if check_bin_ends and (clr_track.loc[matched, "end"] != clr_track.loc[matched, "end_"]).any():
-        raise ValueError("track bin ends do not match the cooler bin coordinates")
-
+    bins = clr.bins()
+    clr_track = bins[coordinates][:]
     if clr_weight_name:
         try:
             is_cooler_balanced(clr, clr_weight_name=clr_weight_name, raise_errors=True)
@@ -507,22 +499,45 @@ def align_track_with_cooler(
             raise ValueError(
                 f"no column {clr_weight_name} detected in input cooler bintable"
             ) from e
+        valid_bins = bins[clr_weight_name][:].notna()
     else:
-        clr_track[clr_weight_name] = 1.0
+        valid_bins = pd.Series(True, index=clr_track.index)
 
-    valid_bins = clr_track[clr_weight_name].notna()
+    track_bins = track.merge(
+        clr_track[join_columns].assign(_bin_id=clr_track.index.astype("Int64")),
+        how="left",
+        on=join_columns,
+        validate="one_to_one",
+    )
+    view_df = make_cooler_view(clr) if view_df is None else view_df
+    matched = track_bins["_bin_id"].notna()
+    if check_bin_ends and not matched.all():
+        unmatched_intervals = track_bins.loc[~matched, coordinates]
+        if not bioframe.overlap(
+            unmatched_intervals,
+            view_df[coordinates],
+            how="inner",
+            return_input=False,
+            return_index=True,
+        ).empty:
+            raise ValueError(
+                "track bin starts or bin ends do not match the cooler bin coordinates"
+            )
+
+    track_values = track_bins.loc[matched].set_index("_bin_id")["value"]
+    clr_track["value"] = track_values.reindex(clr_track.index)
+
     num_valid_bins = valid_bins.sum()
     if drop_track_na:
-        num_assigned_bins = (clr_track["value"][valid_bins].notna()).sum()
+        num_assigned_bins = (clr_track["value"].notna() & valid_bins).sum()
     else:
-        num_assigned_bins = int(((clr_track["_merge"] == "both") & valid_bins).sum())
+        num_assigned_bins = valid_bins.loc[track_values.index].sum()
     if num_assigned_bins == 0:
         raise ValueError("no track values assigned to cooler bintable")
     elif num_assigned_bins < 0.5 * num_valid_bins:
         warnings.warn("less than 50% of valid bins have been assigned a value")
 
-    view_df = make_cooler_view(clr) if view_df is None else view_df
-    for region in view_df[["chrom", "start", "end"]].itertuples(index=False, name=None):
+    for region in view_df[coordinates].itertuples(index=False, name=None):
         track_region = bioframe.select(clr_track, region)
         if drop_track_na:
             num_assigned_region_bins = track_region["value"].notna().sum()
@@ -558,17 +573,17 @@ def pool_decorator(func):
     def wrapper(*args, **kwargs):
         # If alternative or third party map functors are provided
         if "map_functor" in kwargs.keys():
-            logging.info(f"using an alternative map functor: {kwargs['map_functor']}")
+            logger.info(f"using an alternative map functor: {kwargs['map_functor']}")
             return func(*args, **kwargs)
         
         pool = None
         if "nproc" in kwargs.keys():
             if kwargs["nproc"] > 1:
-                logging.info(f"creating a Pool of {kwargs['nproc']} workers")
+                logger.info(f"creating a Pool of {kwargs['nproc']} workers")
                 pool = Pool(kwargs["nproc"])
                 mymap = pool.imap
             else:
-                logging.info("fallback to serial implementation.")
+                logger.info("fallback to serial implementation.")
                 mymap = map
             try:
                 result = func(*args, **kwargs, map_functor=mymap)
@@ -578,7 +593,7 @@ def pool_decorator(func):
                     pool.terminate()
             return result 
         else:
-            logging.warning("nproc is not specified, single thread is used")
+            logger.warning("nproc is not specified, single thread is used")
             return func(*args, **kwargs, map_functor=map)
             
     return wrapper

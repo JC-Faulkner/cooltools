@@ -2,10 +2,8 @@
 from __future__ import division, print_function
 import click
 import sys
+import logging
 from .. import __version__
-
-# Monkey patch
-click.core._verify_python3_env = lambda: None
 
 
 CONTEXT_SETTINGS = {
@@ -24,9 +22,7 @@ def cli(verbose, debug):
     Type -h or --help after any subcommand for more information.
 
     """
-    if verbose:
-        pass
-        # logger.setLevel(logging.DEBUG)
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO)
 
     if debug:
         import traceback

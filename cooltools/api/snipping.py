@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from ..lib.checks import (
+    _diagonal_values,
     is_compatible_viewframe,
     is_cooler_balanced,
     is_valid_expected,
@@ -46,7 +47,12 @@ from ..lib.common import (
     assign_view_auto, make_cooler_view, pool_decorator, _read_cooler_attrs,
 )
 from ..lib.numutils import LazyToeplitz
-import warnings
+
+
+def _bin_bounds(start, end, binsize):
+    """Bin bounds for a half-open genomic interval."""
+    end_bin, remainder = divmod(end, binsize)
+    return start // binsize, end_bin + (remainder != 0)
 
 
 
@@ -186,12 +192,13 @@ def make_bin_aligned_windows(
 def _extract_stack(data_select, data_snip, arg):
     support, feature_group = arg
     # return empty snippets if region is unannotated:
-    if len(support) == 0:
+    if not isinstance(support, tuple) and pd.isna(support):
         if "start" in feature_group:
             lo = feature_group["lo"].values
             hi = feature_group["hi"].values
             s = (hi - lo).astype(int)
-            assert s.max() == s.min(), "Pileup accepts only windows of the same size"
+            if s.max() != s.min():
+                raise ValueError("Pileup accepts only windows of the same size")
             stack = np.full((len(feature_group), s[0], s[0]), np.nan)
         else:
             lo1 = feature_group["lo1"].values
@@ -200,8 +207,8 @@ def _extract_stack(data_select, data_snip, arg):
             hi2 = feature_group["hi2"].values
             s1 = (hi1 - lo1).astype(int)
             s2 = (hi2 - lo2).astype(int)
-            assert s1.max() == s1.min(), "Pileup accepts only windows of the same size"
-            assert s2.max() == s2.min(), "Pileup accepts only windows of the same size"
+            if s1.max() != s1.min() or s2.max() != s2.min():
+                raise ValueError("Pileup accepts only windows of the same size")
             stack = np.full((len(feature_group), s1[0], s2[0]), np.nan)
         return stack, feature_group["_rank"].values
 
@@ -271,15 +278,12 @@ def _pileup(features, data_select, data_snip, map=map):
         )
 
     features = features.copy()
-    features["region"] = features["region"].fillna(
-        ""
-    )  # Keep unassigned features in the groupby so their output rows stay aligned.
     features["_rank"] = range(len(features))
 
     cumul_stack = None
     for stack, ranks in map(
         partial(_extract_stack, data_select, data_snip),
-        features.groupby("region", sort=False, observed=True),
+        features.groupby("region", sort=False, observed=True, dropna=False),
     ):
         if cumul_stack is None:
             cumul_stack = np.empty((len(features), *stack.shape[1:]), dtype=stack.dtype)
@@ -430,38 +434,18 @@ class CoolerSnipper:
         offset1 = self.offsets[region1]
         offset2 = self.offsets[region2]
         binsize = self.binsize
-        lo1, hi1 = (s1 // binsize) - offset1, (e1 // binsize) - offset1
-        lo2, hi2 = (s2 // binsize) - offset2, (e2 // binsize) - offset2
-        assert hi1 >= 0
-        assert hi2 >= 0
+        lo1, hi1 = _bin_bounds(s1, e1, binsize)
+        lo2, hi2 = _bin_bounds(s2, e2, binsize)
+        lo1, hi1 = lo1 - offset1, hi1 - offset1
+        lo2, hi2 = lo2 - offset2, hi2 - offset2
 
         m, n = matrix.shape
-        dm, dn = hi1 - lo1, hi2 - lo2
-        out_of_bounds = False
-        pad_left = pad_right = pad_bottom = pad_top = None
-        if lo1 < 0:
-            pad_bottom = -lo1
-            out_of_bounds = True
-        if lo2 < 0:
-            pad_left = -lo2
-            out_of_bounds = True
-        if hi1 > m:
-            pad_top = dm - (hi1 - m)
-            out_of_bounds = True
-        if hi2 > n:
-            pad_right = dn - (hi2 - n)
-            out_of_bounds = True
+        if lo1 < 0 or lo2 < 0 or hi1 > m or hi2 > n:
+            return np.full((hi1 - lo1, hi2 - lo2), np.nan)
 
-        if out_of_bounds:
-            i0 = max(lo1, 0)
-            i1 = min(hi1, m)
-            j0 = max(lo2, 0)
-            j1 = min(hi2, n)
-            snippet = np.full((dm, dn), np.nan)
-        else:
-            snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
-            snippet[self._isnan1[lo1:hi1], :] = np.nan
-            snippet[:, self._isnan2[lo2:hi2]] = np.nan
+        snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
+        snippet[self._isnan1[lo1:hi1], :] = np.nan
+        snippet[:, self._isnan2[lo2:hi2]] = np.nan
         if self.min_diag is not None:
             D = self.diag_indicators[region1][lo1:hi1, lo2:hi2] < self.min_diag
             snippet[D] = np.nan
@@ -599,10 +583,11 @@ class ObsExpSnipper:
             self._isnan2 = np.zeros_like(
                 self.clr.bins()["start"].fetch(region2_coords).values
             ).astype(bool)
+        expected_region = self.expected.groupby(["region1", "region2"]).get_group(
+            (region1, region2)
+        )
         self._expected = LazyToeplitz(
-            self.expected.groupby(["region1", "region2"])
-            .get_group((region1, region2))[self.expected_value_col]
-            .values
+            _diagonal_values(expected_region, self.expected_value_col)
         )
         if self.min_diag is not None:
             lo, hi = self.clr.extent(region1_coords)
@@ -636,44 +621,27 @@ class ObsExpSnipper:
         offset1 = self.offsets[region1]
         offset2 = self.offsets[region2]
         binsize = self.binsize
-        lo1, hi1 = (s1 // binsize) - offset1, (e1 // binsize) - offset1
-        lo2, hi2 = (s2 // binsize) - offset2, (e2 // binsize) - offset2
-        assert hi1 >= 0
-        assert hi2 >= 0
+        lo1, hi1 = _bin_bounds(s1, e1, binsize)
+        lo2, hi2 = _bin_bounds(s2, e2, binsize)
+        lo1, hi1 = lo1 - offset1, hi1 - offset1
+        lo2, hi2 = lo2 - offset2, hi2 - offset2
 
         m, n = matrix.shape
-        dm, dn = hi1 - lo1, hi2 - lo2
-        out_of_bounds = False
-        pad_left = pad_right = pad_bottom = pad_top = None
-        if lo1 < 0:
-            pad_bottom = -lo1
-            out_of_bounds = True
-        if lo2 < 0:
-            pad_left = -lo2
-            out_of_bounds = True
-        if hi1 > m:
-            pad_top = dm - (hi1 - m)
-            out_of_bounds = True
-        if hi2 > n:
-            pad_right = dn - (hi2 - n)
-            out_of_bounds = True
+        if lo1 < 0 or lo2 < 0 or hi1 > m or hi2 > n:
+            return np.full((hi1 - lo1, hi2 - lo2), np.nan)
 
-        if out_of_bounds:
-            i0 = max(lo1, 0)
-            i1 = min(hi1, m)
-            j0 = max(lo2, 0)
-            j1 = min(hi2, n)
-            return np.full((dm, dn), np.nan)
-        else:
-            snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
-            snippet[self._isnan1[lo1:hi1], :] = np.nan
-            snippet[:, self._isnan2[lo2:hi2]] = np.nan
+        snippet = matrix[lo1:hi1, lo2:hi2].toarray().astype("float")
+        snippet[self._isnan1[lo1:hi1], :] = np.nan
+        snippet[:, self._isnan2[lo2:hi2]] = np.nan
 
         e = self._expected[lo1:hi1, lo2:hi2]
         if self.min_diag is not None:
             D = self.diag_indicators[region1][lo1:hi1, lo2:hi2] < self.min_diag
             snippet[D] = np.nan
-        return snippet / e
+        valid = np.isfinite(e) & (e != 0)
+        np.divide(snippet, e, out=snippet, where=valid)
+        snippet[~valid] = np.nan
+        return snippet
 
 
 class ExpectedSnipper:
@@ -763,13 +731,13 @@ class ExpectedSnipper:
         self.offsets[region2] = self.clr.offset(region2_coords) - self.clr.offset(
             region2_coords["chrom"]
         )
-        self.m = np.diff(self.clr.extent(region1_coords))
-        self.n = np.diff(self.clr.extent(region2_coords))
-        self._expected = LazyToeplitz(
-            self.expected.groupby(["region1", "region2"])
-            .get_group((region1, region2))[self.expected_value_col]
-            .values
+        expected_region = self.expected.groupby(["region1", "region2"]).get_group(
+            (region1, region2)
         )
+        self._expected = LazyToeplitz(
+            _diagonal_values(expected_region, self.expected_value_col)
+        )
+        self.m, self.n = self._expected.shape
         if self.min_diag is not None:
             lo, hi = self.clr.extent(region1_coords)
             diags = np.arange(hi - lo, dtype=np.int32)
@@ -802,10 +770,10 @@ class ExpectedSnipper:
         offset1 = self.offsets[region1]
         offset2 = self.offsets[region2]
         binsize = self.binsize
-        lo1, hi1 = (s1 // binsize) - offset1, (e1 // binsize) - offset1
-        lo2, hi2 = (s2 // binsize) - offset2, (e2 // binsize) - offset2
-        assert hi1 >= 0
-        assert hi2 >= 0
+        lo1, hi1 = _bin_bounds(s1, e1, binsize)
+        lo2, hi2 = _bin_bounds(s2, e2, binsize)
+        lo1, hi1 = lo1 - offset1, hi1 - offset1
+        lo2, hi2 = lo2 - offset2, hi2 - offset2
         dm, dn = hi1 - lo1, hi2 - lo2
 
         if lo1 < 0 or lo2 < 0 or hi1 > self.m or hi2 > self.n:
@@ -848,14 +816,16 @@ def pileup(
         genomic separations
     expected_value_col : str
         Name of the column in expected used for normalizing.
-    flank : int
-        How much to flank the center of the features by, in bp
-    min_diag: str or int
+    flank : int or None
+        How much to flank the center of the features by, in bp. Set to None
+        to use the original intervals, including bins that overlap either end.
+    min_diag: str, int or None
         All diagonals of the matrix below this value are ignored. 'auto'
         tries to extract the value used during the matrix balancing,
-        if it fails defaults to 2
-    clr_weight_name : str
-        Value of the column that contains the balancing weights
+        if it fails defaults to 2. Set to None to keep all diagonals.
+    clr_weight_name : str, None or False
+        Name of the column containing balancing weights. Use None or False
+        to use raw counts.
     force : bool
         Allows start>end in the features (not implemented)
     nproc : int, optional
@@ -882,6 +852,9 @@ def pileup(
     else:
         raise ValueError("Unknown feature_df format")
 
+    if features_df.empty:
+        raise ValueError("Pileup requires at least one feature")
+
     if view_df is None:
         view_df = make_cooler_view(clr)
     else:
@@ -905,13 +878,16 @@ def pileup(
     else:
         features_df = features_df.copy()
         if feature_type == "bed":
-            features_df["lo"] = (features_df["start"] / clr.binsize).astype(int)
-            features_df["hi"] = (features_df["end"] / clr.binsize).astype(int)
+            features_df["lo"], features_df["hi"] = _bin_bounds(
+                features_df["start"], features_df["end"], clr.binsize
+            )
         else:
-            features_df["lo1"] = (features_df["start1"] / clr.binsize).astype(int)
-            features_df["hi1"] = (features_df["end1"] / clr.binsize).astype(int)
-            features_df["lo2"] = (features_df["start2"] / clr.binsize).astype(int)
-            features_df["hi2"] = (features_df["end2"] / clr.binsize).astype(int)
+            features_df["lo1"], features_df["hi1"] = _bin_bounds(
+                features_df["start1"], features_df["end1"], clr.binsize
+            )
+            features_df["lo2"], features_df["hi2"] = _bin_bounds(
+                features_df["start2"], features_df["end2"], clr.binsize
+            )
 
     if clr_weight_name not in [None, False]:
         try:
@@ -921,46 +897,13 @@ def pileup(
                 f"provided cooler is not balanced or {clr_weight_name} is missing"
             ) from e
 
-    if min_diag == "auto" and clr_weight_name not in [None, False]:
-        min_diag = _read_cooler_attrs(clr, f"bins/{clr_weight_name}").get(
-            "ignore_diags", 2
-        )
-    elif clr_weight_name in [None, False]:
-        min_diag = 2
-
-    # Find region offsets and then subtract them from the feature extents
-
-    region_offsets = view_df[["chrom", "start", "end"]].apply(clr.offset, axis=1)
-    region_offsets_dict = dict(zip(view_df["name"].values, region_offsets))
-
-    features_df["region_offset"] = features_df["region"].map(region_offsets_dict)
-
-    if feature_type == "bed":
-        features_df[["lo", "hi"]] = (
-            features_df[["lo", "hi"]]
-            .subtract(
-                features_df["region_offset"].fillna(0),
-                axis=0,
+    if min_diag == "auto":
+        if clr_weight_name in [None, False]:
+            min_diag = 2
+        else:
+            min_diag = _read_cooler_attrs(clr, f"bins/{clr_weight_name}").get(
+                "ignore_diags", 2
             )
-            .astype(int)
-        )
-    else:
-        features_df[["lo1", "hi1"]] = (
-            features_df[["lo1", "hi1"]]
-            .subtract(
-                features_df["region_offset"].fillna(0),
-                axis=0,
-            )
-            .astype(int)
-        )
-        features_df[["lo2", "hi2"]] = (
-            features_df[["lo2", "hi2"]]
-            .subtract(
-                features_df["region_offset"].fillna(0),
-                axis=0,
-            )
-            .astype(int)
-        )
 
     if expected_df is None:
         snipper = CoolerSnipper(

@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.8.0 maintenance update (2026-12-29)
+
+* Correct compartment track alignment and sparse symmetry checks.
+* Preserve bin identity in insulation and handle sparse boundary strengths.
+* Honor explicit pileup diagonal settings and index expectations by distance.
+* Compute saddle statistics in row blocks and exclude outliers from CLI strength.
+* Test both NumPy runtimes. See [release notes](RELEASE_NOTES.md) for details.
+
 ## Local cfizz 0.8.0 build update (2026-12-23)
 
 * Build the Cython extension with NumPy 2 headers and support NumPy 1.26 and 2.x

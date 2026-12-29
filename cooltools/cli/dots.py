@@ -1,6 +1,5 @@
 from functools import partial
 import cooler
-import logging
 
 import click
 from . import cli
@@ -10,8 +9,6 @@ from ..lib.common import make_cooler_view
 from ..lib.io import read_viewframe_from_file, read_expected_from_file
 
 from .util import validate_csv
-
-logging.basicConfig(level=logging.INFO)
 
 
 @cli.command()
