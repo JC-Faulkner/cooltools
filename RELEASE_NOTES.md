@@ -24,6 +24,9 @@ project is a separate distribution channel.
   In the strength profile, index k corresponds to corners of width k. Index
   zero is reserved. Results from previous builds can differ for these cases.
 - Importing the library leaves host logging and pandas warning settings intact.
+- The five CLI commands with `--bigwig` can write directly through pyBigWig.
+  The UCSC fallback now reports conversion failures. Use `--output` with
+  `coverage --bigwig` and `insulation --bigwig` to name the tracks.
 
 ## Changes
 
@@ -45,8 +48,10 @@ in the cfizz project; installing this package does not update cfizz itself.
 
 ## Validation and performance
 
-The same CPython 3.12 Linux wheel passed 222 cooltools and 61 cfizz tests on
-each of NumPy 1.26.4 and 2.5.2 with cooler 0.12.1. The two runtimes reproduced
+Validation used the same CPython 3.12 Linux wheel for the cooltools and cfizz
+suites on NumPy 1.26.4 and 2.5.2 with cooler 0.12.1. Tests read back BigWig
+coordinates and signal values and compare them with the corresponding TSVs.
+The two runtimes reproduced
 the reference compartment labels for all 200 bins at 100 kb and all 800 bins
 at 25 kb in a human HFF chr1 0–20 Mb subset. These comparisons check numerical
 consistency. They do not measure biological accuracy or genome-wide performance.

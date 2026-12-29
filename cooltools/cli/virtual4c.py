@@ -1,10 +1,11 @@
 import cooler
-import bioframe
+from bioframe.core.stringops import parse_region_string
 from .. import api
 
 
 import click
 from . import cli
+from .util import write_bigwig
 
 
 @cli.command()
@@ -22,12 +23,12 @@ from . import cli
     "-o",
     "--out-prefix",
     help="Save virtual 4C track as a BED-like file."
-    " Contact frequency is stored in out_prefix.v4C.tsv",
+    " Contact frequency is stored in out_prefix.tsv",
     required=True,
 )
 @click.option(
     "--bigwig",
-    help="Also save virtual 4C track as a bigWig file with the name out_prefix.v4C.bw",
+    help="Also save virtual 4C track as a bigWig file with the name out_prefix.bw",
     is_flag=True,
     default=False,
 )
@@ -64,7 +65,7 @@ def virtual4c(
     """
     clr = cooler.Cooler(cool_path)
 
-    viewpoint = bioframe.core.stringops.parse_region_string(viewpoint)
+    viewpoint = parse_region_string(viewpoint)
     v4c = api.virtual4c.virtual4c(
         clr,
         viewpoint,
@@ -75,8 +76,8 @@ def virtual4c(
     if out_prefix:
         v4c.to_csv(out_prefix + ".tsv", sep="\t", index=False, na_rep="nan")
         if bigwig:
-            bioframe.to_bigwig(
-                v4c.dropna(),
+            write_bigwig(
+                v4c,
                 clr.chromsizes,
                 out_prefix + ".bw",
                 value_field=v4c.columns[3],

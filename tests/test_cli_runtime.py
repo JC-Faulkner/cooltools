@@ -5,7 +5,9 @@ import sys
 import warnings
 from pathlib import Path
 
+import cooler
 import numpy as np
+import pandas as pd
 import pytest
 from click.testing import CliRunner
 
@@ -55,3 +57,51 @@ def test_compressed_features_and_missing_diagonals(tmp_path, aggregate):
         assert stack.shape == (2, 7, 7)
         assert np.isnan(data["pileup"].diagonal()).all()
         np.testing.assert_allclose(data["pileup"][0, 4], getattr(np, aggregate)(stack[:, 0, 4]))
+
+
+def test_coverage_bigwig_requires_output():
+    result = CliRunner().invoke(
+        cli, ["coverage", "missing.cool", "--bigwig"], catch_exceptions=False
+    )
+    assert result.exit_code == 2
+    assert "--bigwig requires --output" in result.output
+
+
+@pytest.mark.parametrize(
+    "command, extra_args, tsv_suffix, tracks",
+    [
+        (
+            "coverage",
+            ["--ignore-diags", "0"],
+            ".tsv",
+            {".tsv.cis.bw": "cov_cis_raw", ".tsv.tot.bw": "cov_tot_raw"},
+        ),
+        ("eigs-cis", [], ".cis.vecs.tsv", {".cis.bw": "E1"}),
+        ("eigs-trans", [], ".trans.vecs.tsv", {".trans.bw": "E1"}),
+        ("virtual4c", ["chr1:100-130"], ".tsv", {".bw": "balanced"}),
+    ],
+)
+def test_bigwig_tracks_match_tsv(tmp_path, command, extra_args, tsv_suffix, tracks):
+    pybigwig = pytest.importorskip("pyBigWig")
+    path = Path(__file__).parent / "data" / "sin_eigs_mat.cool"
+    prefix = str(tmp_path / "track")
+    tsv = prefix + tsv_suffix
+    output = tsv if command == "coverage" else prefix
+    result = CliRunner().invoke(
+        cli, [command, str(path), *extra_args, "-o", output, "--bigwig"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+
+    table = pd.read_table(tsv)
+    chromsizes = cooler.Cooler(str(path)).chromsizes.to_dict()
+    for suffix, column in tracks.items():
+        assert table[column].notna().any()
+        with pybigwig.open(prefix + suffix) as bw:
+            assert bw.chroms() == chromsizes
+            for chrom in chromsizes:
+                rows = table.loc[table.chrom == chrom, ["start", "end", column]]
+                expected = rows.dropna().astype({column: np.float32})
+                assert list(bw.intervals(chrom) or ()) == list(
+                    expected.itertuples(index=False, name=None)
+                )

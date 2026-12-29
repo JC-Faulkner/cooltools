@@ -1,7 +1,73 @@
-import os.path as op
 import csv
 import io
+import os
+import os.path as op
+import shutil
+import subprocess
+import tempfile
+
+import bioframe
 import click
+import numpy as np
+import pandas as pd
+
+
+def write_bigwig(df, chromsizes, outpath, value_field):
+    """Write a genomic track with pyBigWig or the UCSC converter."""
+    try:
+        import pyBigWig
+    except ImportError:
+        pyBigWig = None
+        converter = shutil.which("bedGraphToBigWig")
+        if converter is None:
+            raise click.ClickException(
+                "BigWig output requires pyBigWig or bedGraphToBigWig."
+            ) from None
+
+    try:
+        values = df[value_field].to_numpy(dtype=float, na_value=np.nan)
+        finite = np.isfinite(values)
+        track = df.loc[finite, ["chrom", "start", "end", value_field]].copy()
+        track[value_field] = values[finite]
+        track["chrom"] = track["chrom"].astype(str)
+        header = {str(chrom): int(size) for chrom, size in chromsizes.items()}
+        ends = track["chrom"].map(header)
+        valid = (
+            track["start"].ge(0)
+            & track["end"].gt(track["start"])
+            & track["end"].le(ends)
+        )
+        if not valid.fillna(False).all():
+            raise ValueError("Track intervals must lie within the chromosome sizes.")
+
+        with tempfile.TemporaryDirectory(dir=op.dirname(op.abspath(outpath))) as tempdir:
+            temp_path = op.join(tempdir, "track.bw")
+            if pyBigWig is None:
+                result = bioframe.to_bigwig(
+                    track, chromsizes, temp_path, value_field=value_field,
+                    path_to_binary=converter,
+                )
+                result.check_returncode()
+            else:
+                track["chrom"] = pd.Categorical(
+                    track["chrom"], categories=list(header), ordered=True
+                )
+                track = track.sort_values(["chrom", "start"])
+                with pyBigWig.open(temp_path, "w") as writer:
+                    writer.addHeader(list(header.items()))
+                    if not track.empty:
+                        writer.addEntries(
+                            track["chrom"].tolist(),
+                            track["start"].tolist(),
+                            ends=track["end"].tolist(),
+                            values=track[value_field].tolist(),
+                        )
+            os.replace(temp_path, outpath)
+    except subprocess.CalledProcessError as err:
+        details = err.stderr.decode(errors="replace").strip() if err.stderr else str(err)
+        raise click.ClickException(f"Could not write BigWig {outpath}. {details}") from err
+    except (OSError, RuntimeError, ValueError) as err:
+        raise click.ClickException(f"Could not write BigWig {outpath}. {err}") from err
 
 
 class TabularFilePath(click.Path):

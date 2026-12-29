@@ -63,6 +63,12 @@ and require separate validation. `pip install cooltools` without a source path
 installs the upstream PyPI package, not this derivative. For reproducible use,
 check out the desired commit before building.
 
+For `--bigwig` output from `eigs-cis`, `eigs-trans`, `insulation`, `coverage`
+or `virtual4c`, install the optional writer with
+`python -m pip install "pyBigWig>=0.3.24"`. Without it these commands use
+UCSC's `bedGraphToBigWig` executable on your PATH. Missing signal is left
+uncovered in the output track.
+
 To test an installed build, run from outside the checkout (replace `/path/to`
 with the clone's absolute parent directory):
 

@@ -1,13 +1,12 @@
 import pandas as pd
 import numpy as np
 import cooler
-import bioframe
 from ..api import eigdecomp
 from ..lib.common import make_cooler_view
 from ..lib.io import read_viewframe_from_file
 
 import click
-from .util import TabularFilePath, sniff_for_header
+from .util import TabularFilePath, sniff_for_header, write_bigwig
 from . import cli
 
 
@@ -191,7 +190,7 @@ def eigs_cis(
     if diagnostics:
         qc.to_csv(out_prefix + ".cis.qc.tsv", sep="\t", index=False)
     if bigwig:
-        bioframe.to_bigwig(
+        write_bigwig(
             eigvec_table,
             clr.chromsizes,
             out_prefix + ".cis" + ".bw",

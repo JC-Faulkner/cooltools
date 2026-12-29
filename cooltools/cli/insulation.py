@@ -2,10 +2,10 @@ import click
 import cooler
 
 from . import cli
+from .util import write_bigwig
 from .. import api
 from ..lib.common import make_cooler_view
 from ..lib.io import read_viewframe_from_file
-import bioframe
 
 
 @cli.command()
@@ -169,7 +169,7 @@ def insulation(
     # Write the insulation track as a bigwig:
     if bigwig:
         for w in window:
-            bioframe.to_bigwig(
+            write_bigwig(
                 ins_table,
                 clr.chromsizes,
                 output + "." + str(w) + ".bw",

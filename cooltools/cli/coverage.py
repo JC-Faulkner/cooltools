@@ -2,10 +2,8 @@ import click
 import cooler
 
 from . import cli
+from .util import write_bigwig
 from .. import api
-
-import bioframe
-
 
 
 @cli.command()
@@ -46,7 +44,7 @@ import bioframe
 @click.option(
     "--bigwig",
     help="Also save output as bigWig files for cis and total coverage"
-    " with the names <output>.<cis/tot>.bw",
+    " with the names <output>.<cis/tot>.bw. Requires --output.",
     is_flag=True,
     default=False,
 )
@@ -79,6 +77,9 @@ def coverage(
 
     """
 
+    if bigwig and not output:
+        raise click.UsageError("--bigwig requires --output.")
+
     clr = cooler.Cooler(cool_path)
 
     cis_cov, tot_cov = api.coverage.coverage(
@@ -105,13 +106,13 @@ def coverage(
 
     # Write the coverage tracks as a bigwigs:
     if bigwig:
-        bioframe.to_bigwig(
+        write_bigwig(
             coverage_table,
             clr.chromsizes,
             f"{output}.cis.bw",
             value_field=store_names[0],
         )
-        bioframe.to_bigwig(
+        write_bigwig(
             coverage_table,
             clr.chromsizes,
             f"{output}.tot.bw",

@@ -28,7 +28,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           sed "s/^numpy==.*/numpy==$NUMPY_VERSION/" constraints-cfizz.txt > "$RUNNER_TEMP/runtime.txt"
-          python -m pip install -c "$RUNNER_TEMP/runtime.txt" . pytest
+          python -m pip install -c "$RUNNER_TEMP/runtime.txt" . pytest "pyBigWig>=0.3.24"
           python -c 'import numpy, os; assert numpy.__version__ == os.environ["NUMPY_VERSION"]'
           python -m pip check
           cooltools --version

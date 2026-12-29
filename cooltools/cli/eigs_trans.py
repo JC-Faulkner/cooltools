@@ -1,12 +1,11 @@
 import pandas as pd
 import numpy as np
 import cooler
-import bioframe
 from ..api import eigdecomp
 from ..lib.common import make_cooler_view
 
 import click
-from .util import TabularFilePath, sniff_for_header
+from .util import TabularFilePath, sniff_for_header, write_bigwig
 from . import cli
 
 
@@ -164,7 +163,7 @@ def eigs_trans(
     eigvals.to_csv(out_prefix + ".trans" + ".lam.txt", sep="\t", index=False)
     eigvec_table.to_csv(out_prefix + ".trans" + ".vecs.tsv", sep="\t", index=False)
     if bigwig:
-        bioframe.to_bigwig(
+        write_bigwig(
             eigvec_table,
             clr.chromsizes,
             out_prefix + ".trans" + ".bw",

@@ -1,4 +1,7 @@
 import os.path as op
+import subprocess
+import sys
+from pathlib import Path
 
 import cooler
 import numpy as np
@@ -7,7 +10,7 @@ import pytest
 from click.testing import CliRunner
 from skimage.filters import threshold_li, threshold_otsu
 
-from cooltools.cli import cli
+from cooltools.cli import cli, util
 
 from cooltools.api.insulation import (
     calculate_insulation_score,
@@ -28,6 +31,57 @@ def test_insulation_cli(request, tmpdir):
     assert result.exit_code == 0, result.exception
     table = pd.read_csv(out_prefix, sep="\t")
     assert table[f"log2_insulation_score_{window}"].notna().any()
+
+
+def test_insulation_cli_bigwig(request, tmp_path):
+    pyBigWig = pytest.importorskip("pyBigWig")
+    in_cool = op.join(request.fspath.dirname, "data/CN.mm9.1000kb.cool")
+    out_path = tmp_path / "CN.insulation.tsv"
+    windows = (10_000_000, 1_000_000)
+    result = CliRunner().invoke(
+        cli, ["insulation", "--bigwig", "-o", str(out_path), in_cool, *map(str, windows)]
+    )
+    assert result.exit_code == 0, result.output
+    table = pd.read_csv(out_path, sep="\t")
+    chromsizes = cooler.Cooler(in_cool).chromsizes.to_dict()
+    for window in windows:
+        score = f"log2_insulation_score_{window}"
+        finite = table[np.isfinite(table[score])]
+        assert finite.empty == (window == 1_000_000)
+        with pyBigWig.open(f"{out_path}.{window}.bw") as track:
+            assert list(track.chroms().items()) == list(chromsizes.items())
+            for chrom in chromsizes:
+                expected = finite.loc[finite["chrom"] == chrom, ["start", "end", score]]
+                intervals = track.intervals(chrom) or ()
+                assert [(start, end) for start, end, _ in intervals] == list(
+                    expected[["start", "end"]].itertuples(index=False, name=None)
+                )
+                np.testing.assert_allclose(
+                    [value for _, _, value in intervals], expected[score]
+                )
+
+
+def test_insulation_cli_failed_bigwig_converter(request, tmp_path, monkeypatch):
+    in_cool = op.join(request.fspath.dirname, "data/CN.mm9.1000kb.cool")
+    out_path = tmp_path / "CN.insulation.tsv"
+    window = 10_000_000
+    bigwig_path = tmp_path / f"{out_path.name}.{window}.bw"
+    bigwig_path.write_bytes(b"existing track")
+
+    def fail_conversion(df, chromsizes, outpath, value_field, path_to_binary):
+        Path(outpath).write_bytes(b"partial track")
+        return subprocess.CompletedProcess([], 1, stderr=b"conversion failed")
+
+    monkeypatch.setitem(sys.modules, "pyBigWig", None)
+    monkeypatch.setattr(util.shutil, "which", lambda cmd: cmd)
+    monkeypatch.setattr(util.bioframe, "to_bigwig", fail_conversion)
+
+    result = CliRunner().invoke(
+        cli, ["insulation", "--bigwig", "-o", str(out_path), in_cool, str(window)]
+    )
+    assert result.exit_code == 1
+    assert "conversion failed" in result.output
+    assert bigwig_path.read_bytes() == b"existing track"
 
 
 def test_insulation_cli_nobalance(request, tmpdir):
