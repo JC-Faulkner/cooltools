@@ -212,7 +212,6 @@ def saddle(
     track_columns = ["chrom", "start", "end", track_name]
     # specify dtype as a rudimentary form of validation:
     track_dtype = {
-        "chrom": np.str_,
         "start": np.int64,
         "end": np.int64,
         track_name: np.float64,
@@ -220,6 +219,7 @@ def saddle(
     track = pd.read_table(
         track_path,
         usecols=track_columns,
+        converters={"chrom": lambda text: text or np.nan},
         dtype=track_dtype,
         comment=None,
     )

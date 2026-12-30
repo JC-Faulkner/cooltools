@@ -1,3 +1,9 @@
+import bz2
+import gzip
+import lzma
+import zlib
+from pathlib import Path
+
 import click
 import cooler
 import pandas as pd
@@ -6,15 +12,34 @@ from .. import api
 from . import cli
 
 
+_VIEW_OPENERS = {
+    ".gz": gzip.open,
+    ".bgz": gzip.open,
+    ".bz2": bz2.open,
+    ".xz": lzma.open,
+}
+
+
 def _read_view(path, new_chrom_col=None, orientation_col=None):
     default_names = ["chrom", "start", "end", "name", "new_chrom", "strand"]
     text_columns = {"chrom", "name", "new_chrom", "strand", new_chrom_col, orientation_col}
     text_columns.difference_update({None, "start", "end"})
+    opener = _VIEW_OPENERS.get(Path(path).suffix.lower(), open)
     try:
-        with open(path, "rb") as source:
-            first_row = pd.read_table(source, header=None, nrows=1, dtype=str).iloc[0]
+        with opener(path, "rb") as source:
+            # The C parser truncates fields at NUL bytes. Reading through EOF also
+            # checks for truncated compressed data before the output is opened.
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                if b"\0" in block:
+                    raise click.ClickException("The view file contains a NUL byte.")
+            source.seek(0)
+            first_row = pd.read_table(
+                source, header=None, nrows=1, dtype=str, keep_default_na=False
+            ).iloc[0]
             # A header names the required viewframe columns, even for one region.
             has_header = set(default_names[:4]).issubset(first_row)
+            if has_header and first_row.duplicated().any():
+                raise click.ClickException("The view header has duplicate column names.")
             source.seek(0)
             view_df = pd.read_table(
                 source,
@@ -25,7 +50,7 @@ def _read_view(path, new_chrom_col=None, orientation_col=None):
             )
     except pd.errors.EmptyDataError as err:
         raise click.ClickException("The view file contains no regions.") from err
-    except pd.errors.ParserError as err:
+    except (OSError, EOFError, UnicodeError, lzma.LZMAError, zlib.error, pd.errors.ParserError) as err:
         raise click.ClickException(f"Could not read the view file. {err}") from err
 
     if view_df.empty:
@@ -42,7 +67,8 @@ def _read_view(path, new_chrom_col=None, orientation_col=None):
 @click.option(
     "--view",
     help="Path to a BED-like file which defines which regions of the chromosomes to use"
-    " and in what order. Using --new-chrom-col and --orientation-col you can specify the"
+    " and in what order. Supports gzip, BGZF (.bgz), bzip2, and xz files."
+    " Using --new-chrom-col and --orientation-col you can specify the"
     " new chromosome names and whether to invert each region (optional)",
     default=None,
     required=True,
@@ -74,7 +100,7 @@ def _read_view(path, new_chrom_col=None, orientation_col=None):
 @click.option(
     "--chunksize",
     help="The number of pixels loaded and processed per step of computation.",
-    type=int,
+    type=click.IntRange(min=1),
     default=int(1e7),
     show_default=True,
 )

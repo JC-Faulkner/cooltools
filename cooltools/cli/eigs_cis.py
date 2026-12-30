@@ -152,8 +152,8 @@ def eigs_cis(
 
         track_df = pd.read_table(
             buf,
+            converters={"chrom": lambda text: text or np.nan},
             dtype={
-                "chrom": str,
                 "start": np.int64,
                 "end": np.int64,
                 track_name: np.float64,

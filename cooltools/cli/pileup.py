@@ -47,12 +47,19 @@ def _read_features(path, format):
                 format = "bed"
 
         columns = BEDPE_COLUMNS if format == "bedpe" else BED_COLUMNS
-        dtypes = {
-            name: str if name.startswith("chrom") else np.int64 for name in columns
-        }
+        chrom_columns = [name for name in columns if name.startswith("chrom")]
+        # Parse only empty chromosome fields as missing. Keep numeric NA parsing.
+        converters = {name: lambda text: text or np.nan for name in chrom_columns}
+        dtypes = {name: np.int64 for name in columns if name not in chrom_columns}
         stream.seek(0)
         if header:
-            features = pd.read_table(stream, comment="#", usecols=columns, dtype=dtypes)
+            features = pd.read_table(
+                stream,
+                comment="#",
+                usecols=columns,
+                dtype=dtypes,
+                converters=converters,
+            )
         else:
             features = pd.read_table(
                 stream,
@@ -61,6 +68,7 @@ def _read_features(path, format):
                 usecols=range(len(columns)),
                 names=columns,
                 dtype=dtypes,
+                converters=converters,
             )
 
     if features.empty:

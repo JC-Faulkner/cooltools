@@ -1,10 +1,12 @@
+import logging
+from numbers import Integral
+
 import bioframe as bf
 import cooler
 import numpy as np
 import pandas as pd
 
 from ..lib.checks import is_compatible_viewframe
-import logging
 
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,14 @@ def _flip_bins(regdf):
     return regdf
 
 
+def _validate_labels(labels, description):
+    text = labels.astype(str)
+    if labels.isna().any() or text.str.strip().eq("").any():
+        raise ValueError(f"{description} must be nonempty.")
+    if text.str.contains("\0", regex=False).any():
+        raise ValueError(f"{description} cannot contain NUL bytes.")
+
+
 def rearrange_bins(
     bins_old, view_df, new_chrom_col="new_chrom", orientation_col="strand"
 ):
@@ -76,9 +86,12 @@ def rearrange_bins(
     bin_mapping : dict
         Mapping of original bin IDs to new bin IDs
     """
+    orientation = view_df[orientation_col]
+    if not orientation.isin(["+", "-"]).all():
+        raise ValueError(f"Invalid orientation in {orientation_col!r}. Expected '+' or '-'.")
     chromdict = dict(zip(view_df["name"].to_numpy(), view_df[new_chrom_col].to_numpy()))
     flipdict = dict(
-        zip(view_df["name"].to_numpy(), (view_df[orientation_col] == "-").to_numpy())
+        zip(view_df["name"].to_numpy(), (orientation == "-").to_numpy())
     )
     bins_old = bins_old.reset_index(names=["old_id"])
     bins_subset = bf.assign_view(bins_old, view_df, drop_unassigned=False).dropna(
@@ -148,11 +161,16 @@ def rearrange_cooler(
         The name of the assembly for the new cooler. If None, uses the same as in the
         original cooler.
     chunksize : int, optional
-        The number of pixels loaded and processed per step of computation.
+        The positive number of pixels loaded and processed per step of computation.
     mode : str, optional
         (w)rite or (a)ppend to the output cooler file. Default: w
     """
 
+    if not isinstance(chunksize, Integral) or isinstance(chunksize, bool) or chunksize < 1:
+        raise ValueError("chunksize must be a positive integer.")
+    chunksize = int(chunksize)
+    if not view_df.columns.is_unique:
+        raise ValueError("The view has duplicate column names.")
     view_df = view_df.copy()
     try:
         _ = is_compatible_viewframe(
@@ -163,6 +181,9 @@ def rearrange_cooler(
         )
     except Exception as e:
         raise ValueError("view_df is not a valid viewframe or incompatible") from e
+    if (view_df["start"] >= view_df["end"]).any():
+        raise ValueError("View regions must have positive length.")
+    _validate_labels(view_df["name"], "Region names")
 
     if assembly is None:
         assembly = clr.info["genome-assembly"]
@@ -181,6 +202,7 @@ def rearrange_cooler(
                 )
     if new_chrom_col not in view_df.columns:
         view_df.loc[:, new_chrom_col] = view_df["chrom"]
+    _validate_labels(view_df[new_chrom_col], "New chromosome names")
 
     # Add repeated entries for strand orientation of chromosomes if they were not requested/absent:
     if orientation_col is None:

@@ -275,6 +275,11 @@ def print_available_datasets(url=URL_DATA):
         )
 
 
+def _read_identifier(value):
+    # Preserve literal identifiers such as '01', 'NA', and 'NULL'.
+    return value if value != "" else None
+
+
 def read_expected_from_file(
     fname,
     contact_type="cis",
@@ -322,8 +327,18 @@ def read_expected_from_file(
             f"Incorrect contact_type: {contact_type}, only cis and trans are supported."
         )
 
+    identifier_dtypes = {
+        column: expected_dtypes.pop(column) for column in ("region1", "region2")
+    }
     try:
-        expected_df = pd.read_table(fname, dtype=expected_dtypes)
+        expected_df = pd.read_table(
+            fname,
+            dtype=expected_dtypes,
+            converters=dict.fromkeys(identifier_dtypes, _read_identifier),
+        )
+        for column, dtype in identifier_dtypes.items():
+            if column in expected_df:
+                expected_df[column] = expected_df[column].astype(dtype)
         _ = is_valid_expected(
             expected_df,
             contact_type,
@@ -370,16 +385,21 @@ def read_viewframe_from_file(
         DataFrame with the viewframe
     """
 
-    # read BED file assuming bed4/3 formats (with names-columns and without):
+    # Determine the width before assigning columns so the parser retains all fields.
     try:
-        view_df = bioframe.read_table(view_fname, schema="bed4", schema_is_strict=True)
-    except Exception as err_bed4:
-        try:
-            view_df = bioframe.read_table(view_fname, schema="bed3", schema_is_strict=True)
-        except Exception as err_bed3:
-            raise ValueError(
-                f"{view_fname} is not a BED file with 3 or 4 columns"
-            ) from err_bed4
+        view_df = pd.read_table(
+            view_fname,
+            header=None,
+            converters={0: _read_identifier, 3: _read_identifier},
+        )
+        if view_df.shape[1] not in (3, 4) or view_df.iloc[:, :3].isna().all().any():
+            raise ValueError("Expected three required BED columns and an optional name")
+    except Exception as e:
+        raise ValueError(f"{view_fname} is not a BED file with 3 or 4 columns") from e
+
+    if 3 in view_df.columns and view_df[3].isna().all():
+        view_df = view_df.drop(columns=3)
+    view_df.columns = ["chrom", "start", "end", "name"][: view_df.shape[1]]
 
     # Convert view dataframe to viewframe:
     try:
