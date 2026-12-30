@@ -3,6 +3,14 @@ import click
 from . import cli
 
 
+def _read_bins(path):
+    import pandas as pd
+
+    # Keep identifier strings verbatim while still treating empty cells as missing.
+    identifiers = dict.fromkeys(("chrom", "name"), lambda value: value or None)
+    return pd.read_table(path, converters=identifiers)
+
+
 @cli.group()
 def genome():
     """
@@ -62,11 +70,10 @@ def digest(chromsizes_path, fasta_path, enzyme_name):
 @click.option("--mapped-only", is_flag=True, default=True)
 def gc(bins_path, fasta_path, mapped_only):
     import bioframe
-    import pandas as pd
 
     if bins_path == "-":
         bins_path = sys.stdin
-    bins = pd.read_table(bins_path)
+    bins = _read_bins(bins_path)
     chromosomes = bins["chrom"].unique()
     fasta_records = bioframe.load_fasta(fasta_path, engine="pyfaidx", as_raw=True)
     if any(chrom not in fasta_records.keys() for chrom in chromosomes):
@@ -89,8 +96,7 @@ def genecov(bins_path, db):
     The gene locations will be automatically downloaded from teh UCSC goldenPath.
     """
     import bioframe
-    import pandas as pd
 
-    bins = pd.read_table(bins_path)
+    bins = _read_bins(bins_path)
     bins = bioframe.frac_gene_coverage(bins, db)
     print(bins.to_csv(sep="\t", index=False))

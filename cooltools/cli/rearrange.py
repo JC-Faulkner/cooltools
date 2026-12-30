@@ -6,15 +6,23 @@ from .. import api
 from . import cli
 
 
-def _read_view(path):
+def _read_view(path, new_chrom_col=None, orientation_col=None):
     default_names = ["chrom", "start", "end", "name", "new_chrom", "strand"]
+    text_columns = {"chrom", "name", "new_chrom", "strand", new_chrom_col, orientation_col}
+    text_columns.difference_update({None, "start", "end"})
     try:
         with open(path, "rb") as source:
             first_row = pd.read_table(source, header=None, nrows=1, dtype=str).iloc[0]
             # A header names the required viewframe columns, even for one region.
             has_header = set(default_names[:4]).issubset(first_row)
             source.seek(0)
-            view_df = pd.read_table(source, names=None if has_header else default_names)
+            view_df = pd.read_table(
+                source,
+                names=None if has_header else default_names,
+                dtype=dict.fromkeys(text_columns, str),
+                keep_default_na=False,
+                na_values=[""],
+            )
     except pd.errors.EmptyDataError as err:
         raise click.ClickException("The view file contains no regions.") from err
     except pd.errors.ParserError as err:
@@ -113,7 +121,7 @@ def rearrange(
         (w)rite or (a)ppend to the output file (default: w)
     """
     clr = cooler.Cooler(in_path)
-    view_df = _read_view(view)
+    view_df = _read_view(view, new_chrom_col, orientation_col)
     if new_chrom_col is None:
         new_chrom_col = "new_chrom"
     elif new_chrom_col not in view_df.columns:

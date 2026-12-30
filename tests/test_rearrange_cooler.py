@@ -143,10 +143,11 @@ def test_rearrange_cooler(request):
 
 
 @pytest.fixture
-def rearrange_cli_cooler(tmp_path):
+def rearrange_cli_cooler(tmp_path, request):
     path = str(tmp_path / "input.cool")
+    chrom = getattr(request, "param", "chr1")
     bins = pd.DataFrame(
-        {"chrom": "chr1", "start": np.arange(0, 40, 10), "end": np.arange(10, 50, 10)}
+        {"chrom": chrom, "start": np.arange(0, 40, 10), "end": np.arange(10, 50, 10)}
     )
     bin1, bin2 = np.triu_indices(len(bins))
     pixels = pd.DataFrame(
@@ -188,11 +189,64 @@ def test_rearrange_cli_view_formats(tmp_path, rearrange_cli_cooler, ncols, heade
     )
 
 
-def test_rearrange_cli_custom_columns(tmp_path, rearrange_cli_cooler):
+@pytest.mark.parametrize("rearrange_cli_cooler", ["1", "01", "NA"], indirect=True)
+@pytest.mark.parametrize("header", [False, True])
+def test_rearrange_cli_preserves_input_chrom_and_region_names(
+    tmp_path, rearrange_cli_cooler, header
+):
+    chrom = rearrange_cli_cooler.chromnames[0]
+    view = tmp_path / "view.tsv"
+    view_header = "chrom\tstart\tend\tname\n" if header else ""
+    view.write_text(view_header + f"{chrom}\t20\t40\t01\n{chrom}\t0\t20\t1\n")
+    output = str(tmp_path / "output.cool")
+    result = CliRunner().invoke(
+        cli, ["rearrange", rearrange_cli_cooler.uri, output, "--view", str(view)],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    rearranged = cooler.Cooler(output)
+    assert rearranged.chromnames == [chrom]
+    order = [2, 3, 0, 1]
+    original = rearrange_cli_cooler.matrix(balance=False)[:]
+    np.testing.assert_array_equal(
+        rearranged.matrix(balance=False)[:], original[np.ix_(order, order)]
+    )
+
+
+@pytest.mark.parametrize("new_chroms", [("01", "1"), ("NA", "NULL"), ("01", "")])
+@pytest.mark.parametrize("header", [False, True])
+def test_rearrange_cli_preserves_output_chrom_names(
+    tmp_path, rearrange_cli_cooler, header, new_chroms
+):
+    left_chrom, right_chrom = new_chroms
+    view = tmp_path / "view.tsv"
+    view_header = "chrom\tstart\tend\tname\tnew_chrom\tstrand\n" if header else ""
+    view.write_text(
+        view_header
+        + f"chr1\t0\t20\tleft\t{left_chrom}\t-\n"
+        + f"chr1\t20\t40\tright\t{right_chrom}\t\n"
+    )
+    output = str(tmp_path / "output.cool")
+    result = CliRunner().invoke(
+        cli, ["rearrange", rearrange_cli_cooler.uri, output, "--view", str(view)],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    rearranged = cooler.Cooler(output)
+    assert rearranged.chromnames == [left_chrom, right_chrom or "chr1"]
+    order = [1, 0, 2, 3]
+    original = rearrange_cli_cooler.matrix(balance=False)[:]
+    np.testing.assert_array_equal(
+        rearranged.matrix(balance=False)[:], original[np.ix_(order, order)]
+    )
+
+
+@pytest.mark.parametrize("new_chrom", ["01", "NULL"])
+def test_rearrange_cli_custom_columns(tmp_path, rearrange_cli_cooler, new_chrom):
     view = tmp_path / "view.tsv"
     view.write_text(
         "name\tend\tdirection\tchrom\tstart\tcontig\tnote\n"
-        "left\t20\t-\tchr1\t0\treversed\tfirst\n"
+        f"left\t20\t-\tchr1\t0\t{new_chrom}\tfirst\n"
         "right\t40\t\tchr1\t20\t\tsecond\n"
     )
     output = str(tmp_path / "output.cool")
@@ -204,7 +258,7 @@ def test_rearrange_cli_custom_columns(tmp_path, rearrange_cli_cooler):
     )
     assert result.exit_code == 0, result.output
     rearranged = cooler.Cooler(output)
-    assert rearranged.chromnames == ["reversed", "chr1"]
+    assert rearranged.chromnames == [new_chrom, "chr1"]
     order = [1, 0, 2, 3]
     original = rearrange_cli_cooler.matrix(balance=False)[:]
     np.testing.assert_array_equal(
@@ -228,4 +282,17 @@ def test_rearrange_cli_rejects_excess_fields(tmp_path, rearrange_cli_cooler, vie
     )
     assert result.exit_code == 1, result.output
     assert "more fields than the view columns" in result.output
+    assert not output.exists()
+
+
+def test_rearrange_cli_rejects_fractional_coordinates(tmp_path, rearrange_cli_cooler):
+    view = tmp_path / "view.tsv"
+    view.write_text("chr1\t0.5\t40\t01\n")
+    output = tmp_path / "output.cool"
+    result = CliRunner().invoke(
+        cli, ["rearrange", rearrange_cli_cooler.uri, str(output), "--view", str(view)]
+    )
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, ValueError)
+    assert "view_df is not a valid viewframe" in str(result.exception)
     assert not output.exists()
