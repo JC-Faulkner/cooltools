@@ -250,8 +250,10 @@ def trans_eig(
     perc_bottom : float (percentile)
         filter - remove bins with trans coverage below this cutoff; default=1
     phasing_track : 1D array, optional
-        if provided, eigenvectors are flipped to achieve a positive correlation
-        with `phasing_track`.
+        If provided, eigenvectors are flipped to achieve a positive correlation
+        with `phasing_track`. Without a track, the first finite entry of greatest
+        absolute magnitude in each eigenvector is made nonnegative. Use an
+        informative phasing track to assign A/B compartment labels.
     sort_metric : str
         If provided, re-sort `eigenvecs` and `eigvals` in the order of
         decreasing correlation between phasing_track and eigenvector, using the
@@ -331,6 +333,8 @@ def trans_eig(
     eigvecs *= np.sqrt(np.abs(eigvals))[:, None]
     if phasing_track is not None:
         eigvals, eigvecs = _phase_eigs(eigvals, eigvecs, phasing_track, sort_metric)
+    else:
+        _compartment.canonical_orientation(eigvecs)
 
     return eigvals, eigvecs
 

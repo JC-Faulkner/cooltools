@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.8.0 maintenance update (2026-12-30)
+
+* Apply the cis sign convention to unphased trans eigenvectors. The first
+  finite loading of greatest magnitude is nonnegative. A supplied informative
+  phasing track still determines the direction for A/B interpretation.
+
 ## 0.8.0 maintenance update (2026-12-29)
 
 * Correct compartment track alignment and sparse symmetry checks.

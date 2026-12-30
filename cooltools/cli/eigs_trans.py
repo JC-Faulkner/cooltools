@@ -13,7 +13,7 @@ from . import cli
 @click.argument("cool_path", metavar="COOL_PATH", type=str)
 @click.option(
     "--phasing-track",
-    help="Phasing track for orienting and ranking eigenvectors,"
+    help="Phasing track for orienting eigenvectors, "
     "provided as /path/to/track::track_value_column_name.",
     type=TabularFilePath(exists=True, default_column_index=3),
     metavar="TRACK_PATH",
@@ -70,9 +70,10 @@ def eigs_trans(
     bigwig,
 ):
     """
-    Perform eigen value decomposition on a cooler matrix to calculate
-    compartment signal by finding the eigenvector that correlates best with the
-    phasing track.
+    Calculate compartment eigenvectors from trans contacts in a cooler.
+    Without a phasing track, the first finite entry of greatest magnitude in
+    each eigenvector is made nonnegative. Use an informative phasing track to
+    assign A/B compartment labels.
 
 
     COOL_PATH : the paths to a .cool file with a balanced Hi-C map. Use the

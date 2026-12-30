@@ -69,6 +69,8 @@ or `virtual4c`, install the optional writer with
 UCSC's `bedGraphToBigWig` executable on your PATH. Missing signal is left
 uncovered in the output track.
 
+For pandas 3 with Bioframe 0.8.0, the [optional Bioframe patch](compat/bioframe/README.md) fixes single-column grouping warnings from merge and cluster.
+
 To test an installed build, run from outside the checkout (replace `/path/to`
 with the clone's absolute parent directory):
 

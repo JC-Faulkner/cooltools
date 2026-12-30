@@ -40,7 +40,7 @@ def dense_oracle(matrix, weights, window, ignore_diags, normalize):
                         balanced[k] += value
     with np.errstate(invalid="ignore", divide="ignore"):
         score = (raw if weights is None else balanced) / n_valid
-        if normalize:
+        if normalize and not np.isnan(score).all():
             score /= np.nanmedian(score)
     return score, n_valid, balanced, raw
 

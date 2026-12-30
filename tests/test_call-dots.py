@@ -4,6 +4,7 @@ from click.testing import CliRunner
 from cooltools.cli import cli
 import cooler
 import numpy as np
+import pytest
 from cooltools import api
 from cooltools.lib.io import read_viewframe_from_file, read_expected_from_file
 
@@ -26,47 +27,50 @@ def test_dots(request):
     )
 
     # generate dot-calls
-    dot_calls_df = api.dotfinder.dots(
-        clr,
-        expected_df,
-        view_df=view_df,
-        kernels={
-            "d": np.array([[1, 0, 1], [0, 0, 0], [1, 0, 1]]),
-            "v": np.array([[0, 1, 0], [0, 0, 0], [0, 1, 0]]),
-            "h": np.array([[0, 0, 0], [1, 0, 1], [0, 0, 0]]),
-        },
-        max_loci_separation=100_000_000,
-        max_nans_tolerated=1,
-        n_lambda_bins=50,
-        lambda_bin_fdr=0.1,
-        clustering_radius=False,
-        cluster_filtering=None,
-        tile_size=50_000_000,
-        nproc=1,
-    )
+    custom_kernels_warning = "^Compatibility checks for 'kernels' are not fully implemented yet"
+    with pytest.warns(UserWarning, match=custom_kernels_warning):
+        dot_calls_df = api.dotfinder.dots(
+            clr,
+            expected_df,
+            view_df=view_df,
+            kernels={
+                "d": np.array([[1, 0, 1], [0, 0, 0], [1, 0, 1]]),
+                "v": np.array([[0, 1, 0], [0, 0, 0], [0, 1, 0]]),
+                "h": np.array([[0, 0, 0], [1, 0, 1], [0, 0, 0]]),
+            },
+            max_loci_separation=100_000_000,
+            max_nans_tolerated=1,
+            n_lambda_bins=50,
+            lambda_bin_fdr=0.1,
+            clustering_radius=False,
+            cluster_filtering=None,
+            tile_size=50_000_000,
+            nproc=1,
+        )
 
     # no comparison with reference results yet
     # just checking if it runs without errors
     assert not dot_calls_df.empty
 
-    dot_calls_df_pooled = api.dotfinder.dots(
-        clr,
-        expected_df,
-        view_df=view_df,
-        kernels={
-            "d": np.array([[1, 0, 1], [0, 0, 0], [1, 0, 1]]),
-            "v": np.array([[0, 1, 0], [0, 0, 0], [0, 1, 0]]),
-            "h": np.array([[0, 0, 0], [1, 0, 1], [0, 0, 0]]),
-        },
-        max_loci_separation=100_000_000,
-        max_nans_tolerated=1,
-        n_lambda_bins=50,
-        lambda_bin_fdr=0.1,
-        clustering_radius=False,
-        cluster_filtering=None,
-        tile_size=50_000_000,
-        nproc=3,
-    )
+    with pytest.warns(UserWarning, match=custom_kernels_warning):
+        dot_calls_df_pooled = api.dotfinder.dots(
+            clr,
+            expected_df,
+            view_df=view_df,
+            kernels={
+                "d": np.array([[1, 0, 1], [0, 0, 0], [1, 0, 1]]),
+                "v": np.array([[0, 1, 0], [0, 0, 0], [0, 1, 0]]),
+                "h": np.array([[0, 0, 0], [1, 0, 1], [0, 0, 0]]),
+            },
+            max_loci_separation=100_000_000,
+            max_nans_tolerated=1,
+            n_lambda_bins=50,
+            lambda_bin_fdr=0.1,
+            clustering_radius=False,
+            cluster_filtering=None,
+            tile_size=50_000_000,
+            nproc=3,
+        )
     
     assert dot_calls_df.equals(dot_calls_df_pooled)
 

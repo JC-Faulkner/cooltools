@@ -1224,6 +1224,7 @@ def scoring_and_extraction_step(
     )
 
 
+@pool_decorator
 def dots(
     clr,
     expected,
@@ -1239,6 +1240,7 @@ def dots(
     cluster_filtering=None,
     tile_size=5_000_000,
     nproc=1,
+    map_functor=map,
 ):
     """
     Call dots on a cooler {clr}, using {expected} defined in regions specified
@@ -1292,6 +1294,9 @@ def dots(
         Controls tradeoff between memory consumption and speed of execution.
     nproc : int
         Number of processes to use for multiprocessing.
+    map_functor : callable, optional
+        Ordered mapper shared by histogramming and extraction. Parallel
+        mappers must accept a chunksize keyword.
 
     Returns
     -------
@@ -1387,6 +1392,7 @@ def dots(
     gw_hist = scoring_and_histogramming_step(
         clr,
         expected,
+        map_functor=map_functor,
         expected_value_col=expected_value_col,
         clr_weight_name=clr_weight_name,
         tiles=tiles,
@@ -1408,6 +1414,7 @@ def dots(
     filtered_pixels = scoring_and_extraction_step(
         clr,
         expected,
+        map_functor=map_functor,
         expected_value_col=expected_value_col,
         clr_weight_name=clr_weight_name,
         tiles=tiles,

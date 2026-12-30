@@ -5,6 +5,7 @@ from click.testing import CliRunner
 import pytest
 
 import cooler
+from cooltools.api.eigdecomp import trans_eig
 from cooltools.cli import cli
 import cooltools.api.saddle as saddle
 
@@ -69,6 +70,37 @@ def test_eigs_cis_phased(request, tmpdir):
     assert r > 0.95
 
 
+@pytest.mark.parametrize("solver_sign", [1, -1])
+@pytest.mark.parametrize("phased", [False, True])
+def test_trans_eig_orientation(monkeypatch, solver_sign, phased):
+    trans = np.array([[1.0, 3.0, 2.0], [0.0, 0.0, 0.0], [2.0, 1.0, 4.0]])
+    cis = np.zeros((3, 3))
+    contacts = np.block([[cis, trans], [trans.T, cis]])
+    eigenvalues = np.array([-9.0, 4.0])
+    vectors = np.array(
+        [[4.0, -4.0, 1.0, -2.0, 3.0], [-1.0, 2.0, 4.0, 1.0, -2.0]]
+    )
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+
+    def fake_eigsh(matrix, n_eigs):
+        assert matrix.shape == (5, 5)
+        assert n_eigs == 2
+        return eigenvalues.copy(), (solver_sign * vectors).T
+
+    monkeypatch.setattr("scipy.sparse.linalg.eigsh", fake_eigsh)
+    track = np.array([-4.0, np.nan, 4.0, -1.0, 2.0, -3.0]) if phased else None
+    values, actual = trans_eig(
+        contacts, [0, 3, 6], n_eigs=2, perc_bottom=0, phasing_track=track
+    )
+
+    scaled_vectors = vectors * np.sqrt(np.abs(eigenvalues))[:, None]
+    expected = np.insert(scaled_vectors, 1, np.nan, axis=1)
+    if phased:
+        expected[0] *= -1
+    np.testing.assert_array_equal(values, eigenvalues)
+    np.testing.assert_allclose(actual, expected)
+
+
 def test_eigs_trans_cli(request, tmpdir):
     # somehow - it is E3 that captures sin-like plaid
     # pattern, instead of E1 - we'll keep it like that for now:
@@ -86,7 +118,13 @@ def test_eigs_trans_cli(request, tmpdir):
         ],
     )
     assert result.exit_code == 0
-    test_trans_eigs = pd.read_table(out_eig_prefix + ".trans.vecs.tsv", sep="\t")
+    test_trans_eigs = pd.read_table(
+        out_eig_prefix + ".trans.vecs.tsv", sep="\t", float_precision="round_trip"
+    )
+
+    for name in ("E1", "E2", "E3"):
+        vector = test_trans_eigs[name].to_numpy()
+        assert vector[np.nanargmax(np.abs(vector))] > 0
 
     r = np.abs(
         np.corrcoef(
@@ -145,26 +183,27 @@ def test_saddle_cli(request, tmpdir):
     assert result.exit_code == 0
 
     runner = CliRunner()
-    result = runner.invoke(
-        cli,
-        [
-            "saddle",
-            "-o",
-            out_saddle_prefix,
-            "--vrange",
-            "-0.5",
-            "0.5",
-            "--n-bins",
-            "30",
-            "--scale",
-            "log",
-            "--fig",
-            "png",
-            in_cool,
-            f"{out_eig_prefix}.cis.vecs.tsv",
-            out_expected,
-        ],
-    )
+    with pytest.warns(DeprecationWarning, match="^Generating a saddleplot will be deprecated"):
+        result = runner.invoke(
+            cli,
+            [
+                "saddle",
+                "-o",
+                out_saddle_prefix,
+                "--vrange",
+                "-0.5",
+                "0.5",
+                "--n-bins",
+                "30",
+                "--scale",
+                "log",
+                "--fig",
+                "png",
+                in_cool,
+                f"{out_eig_prefix}.cis.vecs.tsv",
+                out_expected,
+            ],
+        )
     assert result.exit_code == 0
 
     log2_sad = np.log2(np.load(out_saddle_prefix + ".saddledump.npz")["saddledata"])

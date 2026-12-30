@@ -1,10 +1,16 @@
+from collections import deque
+from functools import partial, wraps
+from inspect import signature
+from itertools import islice
+import logging
+import os
+import sys
 import warnings
+
+import bioframe
+import multiprocess
 import numpy as np
 import pandas as pd
-import bioframe
-from multiprocess import Pool
-from functools import wraps
-import logging
 
 
 logger = logging.getLogger(__name__)
@@ -553,12 +559,42 @@ def align_track_with_cooler(
     return clr_track[["chrom", "start", "end", "value"]]
 
 
+def _has_native_threads():
+    # Python's threading module cannot see threads started by native libraries.
+    try:
+        with os.scandir("/proc/self/task") as tasks:
+            next(tasks, None)
+            return next(tasks, None) is not None
+    except OSError:
+        # If procfs is unavailable, there is no way to check that fork is safe.
+        return True
+
+
+def _map_chunk(func, items):
+    return list(map(func, items))
+
+
+def _executor_imap(executor, nproc, func, iterable, chunksize=1):
+    """Map in input order while keeping a bounded number of chunks in flight."""
+    if chunksize < 1:
+        raise ValueError("chunksize must be >= 1.")
+    items = iter(iterable)
+    pending = deque()
+    while chunk := tuple(islice(items, chunksize)):
+        pending.append(executor.submit(_map_chunk, func, chunk))
+        if len(pending) == 2 * nproc:
+            yield from pending.popleft().result()
+    while pending:
+        yield from pending.popleft().result()
+
+
 def pool_decorator(func):
-    """
-    A decorator function that enables multiprocessing for a given function.  
-    The function must have a ``map_functor`` keyword argument.  
-    It works by hijacking map_functor argument and substituting it with the  
-    parallel one: multiprocess.Pool(nproc).imap, when nproc > 1 
+    """Supply an ordered map to a function with a ``map_functor`` argument.
+
+    For ``nproc > 1``, use workers from multiprocess, or start fresh interpreters
+    when an implicit Linux fork would copy a process with multiple threads.
+    For a single worker, use the built-in map. A caller-supplied map takes
+    precedence.
 
     Parameters
     ----------
@@ -569,31 +605,41 @@ def pool_decorator(func):
     -------
     A wrapper function that enables multiprocessing for the given function.
     """
+    parameters = signature(func)
+
     @wraps(func)
     def wrapper(*args, **kwargs):
-        # If alternative or third party map functors are provided
-        if "map_functor" in kwargs.keys():
-            logger.info(f"using an alternative map functor: {kwargs['map_functor']}")
+        supplied = parameters.bind(*args, **kwargs).arguments
+        if "map_functor" in supplied:
             return func(*args, **kwargs)
-        
-        pool = None
-        if "nproc" in kwargs.keys():
-            if kwargs["nproc"] > 1:
-                logger.info(f"creating a Pool of {kwargs['nproc']} workers")
-                pool = Pool(kwargs["nproc"])
-                mymap = pool.imap
-            else:
-                logger.info("fallback to serial implementation.")
-                mymap = map
-            try:
-                result = func(*args, **kwargs, map_functor=mymap)
-            finally:
-                if pool is not None:
-                    pool.close()
-                    pool.terminate()
-            return result 
-        else:
-            logger.warning("nproc is not specified, single thread is used")
+
+        nproc = supplied.get("nproc", 1)
+        if nproc <= 1:
+            logger.info("fallback to serial implementation.")
             return func(*args, **kwargs, map_functor=map)
-            
+
+        configured_method = multiprocess.get_start_method(allow_none=True)
+        start_method = configured_method or multiprocess.get_all_start_methods()[0]
+        if (
+            configured_method is None
+            and start_method == "fork"
+            and sys.platform == "linux"
+            and _has_native_threads()
+        ):
+            from joblib.externals.loky import ProcessPoolExecutor
+            from joblib.externals.loky.backend.context import get_context
+
+            logger.info(f"starting {nproc} workers in fresh interpreters")
+            executor = ProcessPoolExecutor(nproc, context=get_context("loky"))
+            try:
+                return func(
+                    *args, **kwargs, map_functor=partial(_executor_imap, executor, nproc)
+                )
+            finally:
+                executor.shutdown(kill_workers=True)
+
+        logger.info(f"creating a Pool of {nproc} workers")
+        with multiprocess.get_context(start_method).Pool(nproc) as pool:
+            return func(*args, **kwargs, map_functor=pool.imap)
+
     return wrapper

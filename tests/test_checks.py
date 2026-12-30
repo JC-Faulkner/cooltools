@@ -64,7 +64,7 @@ def test_is_valid_expected(request, tmpdir):
     # raise error w/ old column names
     expected_df_incompat = expected_df.copy()
     expected_df_incompat.rename(columns={"region1": "region"}, inplace=True)
-    with pytest.raises(ValueError):
+    with pytest.warns(UserWarning, match="The expected dataframe appears to be in the old format"), pytest.raises(ValueError):
         cooltools.lib.is_valid_expected(
             expected_df_incompat,
             "cis",

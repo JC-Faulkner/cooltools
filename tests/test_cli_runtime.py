@@ -3,8 +3,11 @@ import gzip
 import subprocess
 import sys
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
+import click
 import cooler
 import numpy as np
 import pandas as pd
@@ -12,6 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from cooltools.cli import cli
+from cooltools.cli.util import write_bigwig
 
 
 def test_import_respects_host_logging_and_warning_filters():
@@ -105,3 +109,77 @@ def test_bigwig_tracks_match_tsv(tmp_path, command, extra_args, tsv_suffix, trac
                 assert list(bw.intervals(chrom) or ()) == list(
                     expected.itertuples(index=False, name=None)
                 )
+
+
+@pytest.mark.parametrize("numpy_enabled", [0, 1])
+def test_bigwig_writer_array_and_list_inputs(tmp_path, monkeypatch, numpy_enabled):
+    max_coordinate = np.iinfo(np.uint32).max
+    chromsizes = {"chr2": max_coordinate, "chr1": 20}
+    track = pd.DataFrame({
+        "chrom": ["chr1", "chr2", "chr2", "chr2"],
+        "start": [0.0, max_coordinate - 1.0, 0.0, 1.0],
+        "end": [1.0, float(max_coordinate), 1.0, 2.0],
+        "score": [0.25, 0.5, 0.75, np.inf],
+    })
+
+    def add_header(header):
+        assert header == list(chromsizes.items())
+
+    def add_entries(chroms, starts, ends, values):
+        assert isinstance(chroms, list)
+        assert chroms == ["chr2", "chr2", "chr1"]
+        for array, dtype in [(starts, np.uint32), (ends, np.uint32), (values, np.float32)]:
+            if numpy_enabled:
+                assert isinstance(array, np.ndarray)
+                assert array.dtype == dtype
+                assert array.flags.c_contiguous
+            else:
+                assert isinstance(array, list)
+        assert list(starts) == [0, max_coordinate - 1, 0]
+        assert list(ends) == [1, max_coordinate, 1]
+        assert list(values) == [0.75, 0.5, 0.25]
+
+    @contextmanager
+    def open_bigwig(path, mode):
+        assert mode == "w"
+        yield SimpleNamespace(addHeader=add_header, addEntries=add_entries)
+        Path(path).write_bytes(b"bigwig")
+
+    monkeypatch.setitem(
+        sys.modules, "pyBigWig", SimpleNamespace(numpy=numpy_enabled, open=open_bigwig)
+    )
+    output = tmp_path / "track.bw"
+    write_bigwig(track, chromsizes, output, "score")
+    assert output.read_bytes() == b"bigwig"
+
+
+@pytest.mark.parametrize(
+    "start, end, size, score, message",
+    [
+        (-1, 1, 10, 1, "must lie within"),
+        (2, 1, 10, 1, "must lie within"),
+        (0, 11, 10, 1, "must lie within"),
+        (0, 2**32, 2**32 - 1, 1, "must lie within"),
+        (0.5, 1, 10, 1, "must be integers"),
+        (0, 1.5, 10, 1, "must be integers"),
+        (0, 1, 0, 1, "Invalid BigWig chromosome size"),
+        (0, 1, 2.5, 1, "Invalid BigWig chromosome size"),
+        (0, 1, 2**32, 1, "Invalid BigWig chromosome size"),
+        (0, 1, 10, 1e100, "must fit in a BigWig float32"),
+    ],
+)
+def test_bigwig_writer_rejects_invalid_input_atomically(
+    tmp_path, monkeypatch, start, end, size, score, message
+):
+    def unexpected_open(*args):
+        pytest.fail("The writer opened before input validation finished")
+
+    monkeypatch.setitem(
+        sys.modules, "pyBigWig", SimpleNamespace(numpy=1, open=unexpected_open)
+    )
+    output = tmp_path / "track.bw"
+    output.write_bytes(b"existing output")
+    track = pd.DataFrame({"chrom": ["chr1"], "start": [start], "end": [end], "score": [score]})
+    with pytest.raises(click.ClickException, match=message):
+        write_bigwig(track, {"chr1": size}, output, "score")
+    assert output.read_bytes() == b"existing output"

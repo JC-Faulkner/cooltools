@@ -10,6 +10,9 @@ import pytest
 from click.testing import CliRunner
 from cooltools.cli import cli
 
+UNASSIGNED_VIEW_WARNING = "^Some features do not have view regions assigned!"
+
+
 
 def test_pileup_cli_npz(request, tmpdir):
     in_cool = op.join(request.fspath.dirname, "data/CN.mm9.1000kb.cool")
@@ -114,9 +117,10 @@ def test_pileup(request):
     stack_pooled = cooltools.api.snipping.pileup(clr, windows, view_df=None, flank=None, nproc=3)
     assert np.array_equal(stack, stack_pooled, equal_nan=True)
 
-    stack = cooltools.api.snipping.pileup(
-        clr, windows, view_df=view_df, expected_df=exp, flank=None
-    )
+    with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+        stack = cooltools.api.snipping.pileup(
+            clr, windows, view_df=view_df, expected_df=exp, flank=None
+        )
     # Check that the size of snips is OK and there are two of them.
     # Now with view and expected:
     assert stack.shape == (2, 5, 5)
@@ -157,9 +161,10 @@ def test_pileup(request):
             "end2": [110_000_000, 115_000_000],
         }
     )
-    stack = cooltools.api.snipping.pileup(
-        clr, windows, view_df=view_df, expected_df=exp, flank=None
-    )
+    with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+        stack = cooltools.api.snipping.pileup(
+            clr, windows, view_df=view_df, expected_df=exp, flank=None
+        )
     # Check that the size of snips is OK and there are two of them:
     assert stack.shape == (2, 5, 5)
 
@@ -247,9 +252,10 @@ def test_ondiag__pileup_with_expected(request):
             drop=True
         )
 
-        stack = cooltools.api.snipping._pileup(
-            windows, snipper.select, snipper.snip, map=map
-        )
+        with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+            stack = cooltools.api.snipping._pileup(
+                windows, snipper.select, snipper.snip, map=map
+            )
 
         assert stack.shape == (2, 5, 5)
         assert np.all(np.isnan(stack[1]))
@@ -268,7 +274,7 @@ def test_ondiag__pileup_without_expected(request):
     # I.
     # Example region with windows, two regions from annotated genomic regions:
     windows = cooltools.api.snipping.make_bin_aligned_windows(
-        1_000_000, ["chr1", "chr1"], [120_000_000, 160_000_000], flank_bp=2_000_000
+        1_000_000, ["chr1", "chr1"], [102_000_000, 105_000_000], flank_bp=2_000_000
     )
 
     windows = cooltools.lib.common.assign_view_auto(windows, view_df).reset_index(
@@ -291,9 +297,10 @@ def test_ondiag__pileup_without_expected(request):
         drop=True
     )
 
-    stack = cooltools.api.snipping._pileup(
-        windows, snipper.select, snipper.snip, map=map
-    )
+    with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+        stack = cooltools.api.snipping._pileup(
+            windows, snipper.select, snipper.snip, map=map
+        )
 
     assert stack.shape == (2, 5, 5)
     assert np.all(np.isfinite(stack[0]))
@@ -353,9 +360,10 @@ def test_offdiag__pileup_with_expected(request):
             drop=True
         )
 
-        stack = cooltools.api.snipping._pileup(
-            windows, snipper.select, snipper.snip, map=map
-        )
+        with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+            stack = cooltools.api.snipping._pileup(
+                windows, snipper.select, snipper.snip, map=map
+            )
 
         assert stack.shape == (2, 5, 5)
         assert np.all(np.isnan(stack[1]))
@@ -376,9 +384,10 @@ def test_offdiag__pileup_with_expected(request):
             drop=True
         )
 
-        stack = cooltools.api.snipping._pileup(
-            windows, snipper.select, snipper.snip, map=map
-        )
+        with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+            stack = cooltools.api.snipping._pileup(
+                windows, snipper.select, snipper.snip, map=map
+            )
 
         assert stack.shape == (2, 5, 5)
         assert np.all(
@@ -434,9 +443,10 @@ def test_offdiag__pileup_without_expected(request):
         drop=True
     )
 
-    stack = cooltools.api.snipping._pileup(
-        windows, snipper.select, snipper.snip, map=map
-    )
+    with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+        stack = cooltools.api.snipping._pileup(
+            windows, snipper.select, snipper.snip, map=map
+        )
 
     assert stack.shape == (2, 5, 5)
     assert np.all(np.isfinite(stack[0]))
@@ -459,9 +469,10 @@ def test_offdiag__pileup_without_expected(request):
         drop=True
     )
 
-    stack = cooltools.api.snipping._pileup(
-        windows, snipper.select, snipper.snip, map=map
-    )
+    with pytest.warns(UserWarning, match=UNASSIGNED_VIEW_WARNING):
+        stack = cooltools.api.snipping._pileup(
+            windows, snipper.select, snipper.snip, map=map
+        )
 
     assert stack.shape == (2, 5, 5)
     assert np.all(

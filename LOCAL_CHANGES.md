@@ -140,9 +140,16 @@ so upgrading the primary cfizz environment cannot change the baseline.
 
 ## Installing local 0.8.0 in the current environment
 
-The original cfizz environment uses Conda-managed cooler 0.12.1 and pip-managed
-cooltools. It keeps NumPy 1.26.4 for compatibility with other extensions,
-including the installed pairtools build.
+The cfizz environment uses Conda-managed cooler 0.12.1 and pip-managed
+cooltools. The baseline constraints retain NumPy 1.26.4. Local pairtools 1.2.0
+and pyBigWig 0.4.0 use NumPy 2 headers for both the baseline and NumPy 2.5.5.
+Keep pysam 0.23.3 with the local pairtools wheel, and observe the NumPy
+upper bound of the installed Numba version.
+
+On Linux, a multithreaded parent using the implicit fork default starts
+isolated Loky workers through joblib. Explicit multiprocess contexts and
+custom maps remain available. Both passes of dots share one pool. BigWig
+export checks 32-bit ranges and uses contiguous arrays when supported.
 Build a wheel using the command above. In a prepared CPython 3.12 Linux x86_64
 environment, install the resulting wheel:
 

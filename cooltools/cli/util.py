@@ -27,10 +27,25 @@ def write_bigwig(df, chromsizes, outpath, value_field):
     try:
         values = df[value_field].to_numpy(dtype=float, na_value=np.nan)
         finite = np.isfinite(values)
+        values = values[finite]
+        if (np.abs(values) > np.finfo(np.float32).max).any():
+            raise ValueError("Track scores must fit in a BigWig float32 value.")
         track = df.loc[finite, ["chrom", "start", "end", value_field]].copy()
-        track[value_field] = values[finite]
+        track[value_field] = values
         track["chrom"] = track["chrom"].astype(str)
-        header = {str(chrom): int(size) for chrom, size in chromsizes.items()}
+        header = {}
+        max_coordinate = np.iinfo(np.uint32).max
+        for chrom, size in chromsizes.items():
+            try:
+                length = int(size)
+            except (TypeError, ValueError, OverflowError) as err:
+                raise ValueError(f"Invalid BigWig chromosome size for {chrom!r}.") from err
+            if not 0 < length <= max_coordinate or (
+                not isinstance(size, str) and length != size
+            ):
+                raise ValueError(f"Invalid BigWig chromosome size for {chrom!r}.")
+            header[str(chrom)] = length
+
         ends = track["chrom"].map(header)
         valid = (
             track["start"].ge(0)
@@ -39,12 +54,20 @@ def write_bigwig(df, chromsizes, outpath, value_field):
         )
         if not valid.fillna(False).all():
             raise ValueError("Track intervals must lie within the chromosome sizes.")
+        for field in ("start", "end"):
+            coordinates = track[field]
+            if (
+                not pd.api.types.is_integer_dtype(coordinates)
+                and not coordinates.mod(1).eq(0).all()
+            ):
+                raise ValueError("Track interval coordinates must be integers.")
+            track[field] = coordinates.astype(np.uint32)
 
         with tempfile.TemporaryDirectory(dir=op.dirname(op.abspath(outpath))) as tempdir:
             temp_path = op.join(tempdir, "track.bw")
             if pyBigWig is None:
                 result = bioframe.to_bigwig(
-                    track, chromsizes, temp_path, value_field=value_field,
+                    track, header, temp_path, value_field=value_field,
                     path_to_binary=converter,
                 )
                 result.check_returncode()
@@ -56,17 +79,26 @@ def write_bigwig(df, chromsizes, outpath, value_field):
                 with pyBigWig.open(temp_path, "w") as writer:
                     writer.addHeader(list(header.items()))
                     if not track.empty:
-                        writer.addEntries(
-                            track["chrom"].tolist(),
-                            track["start"].tolist(),
-                            ends=track["end"].tolist(),
-                            values=track[value_field].tolist(),
-                        )
+                        chroms = track["chrom"].tolist()
+                        if getattr(pyBigWig, "numpy", 0):
+                            writer.addEntries(
+                                chroms,
+                                np.ascontiguousarray(track["start"], dtype=np.uint32),
+                                ends=np.ascontiguousarray(track["end"], dtype=np.uint32),
+                                values=np.ascontiguousarray(track[value_field], dtype=np.float32),
+                            )
+                        else:
+                            writer.addEntries(
+                                chroms,
+                                track["start"].tolist(),
+                                ends=track["end"].tolist(),
+                                values=track[value_field].tolist(),
+                            )
             os.replace(temp_path, outpath)
     except subprocess.CalledProcessError as err:
         details = err.stderr.decode(errors="replace").strip() if err.stderr else str(err)
         raise click.ClickException(f"Could not write BigWig {outpath}. {details}") from err
-    except (OSError, RuntimeError, ValueError) as err:
+    except (OSError, RuntimeError, TypeError, ValueError, OverflowError) as err:
         raise click.ClickException(f"Could not write BigWig {outpath}. {err}") from err
 
 

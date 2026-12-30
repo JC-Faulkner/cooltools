@@ -832,8 +832,8 @@ def pileup(
         How many processes to use for calculation. Ignored if map_functor is passed.
     map_functor : callable, optional
         Map function to dispatch the matrix chunks to workers.
-        If left unspecified, pool_decorator applies the following defaults: if nproc>1 this defaults to multiprocess.Pool;
-        If nproc=1 this defaults the builtin map.
+        By default, use a process pool when nproc > 1 and the built-in map
+        otherwise.
 
     Returns
     -------

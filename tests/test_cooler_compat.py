@@ -124,7 +124,15 @@ def test_custom_map_functor_overrides_nproc(clr, monkeypatch):
     def forbidden_pool(*args, **kwargs):
         raise AssertionError("Explicit map_functor must take precedence over nproc")
 
-    monkeypatch.setattr(common, "Pool", forbidden_pool)
+    calls = []
+
+    def tracked_map(job, regions):
+        calls.append(job)
+        return map(job, regions)
+
+    monkeypatch.setattr(common.multiprocess, "get_context", forbidden_pool)
+    monkeypatch.setattr("joblib.externals.loky.ProcessPoolExecutor", forbidden_pool)
     expected = calculate_insulation_score(clr, 5000)
-    actual = calculate_insulation_score(clr, 5000, map_functor=map, nproc=7)
+    actual = calculate_insulation_score(clr, 5000, map_functor=tracked_map, nproc=7)
+    assert calls
     pd.testing.assert_frame_equal(actual, expected)
