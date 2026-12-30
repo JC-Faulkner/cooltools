@@ -4,7 +4,28 @@ import pandas as pd
 
 from .. import api
 from . import cli
-from .util import sniff_for_header
+
+
+def _read_view(path):
+    default_names = ["chrom", "start", "end", "name", "new_chrom", "strand"]
+    try:
+        with open(path, "rb") as source:
+            first_row = pd.read_table(source, header=None, nrows=1, dtype=str).iloc[0]
+            # A header names the required viewframe columns, even for one region.
+            has_header = set(default_names[:4]).issubset(first_row)
+            source.seek(0)
+            view_df = pd.read_table(source, names=None if has_header else default_names)
+    except pd.errors.EmptyDataError as err:
+        raise click.ClickException("The view file contains no regions.") from err
+    except pd.errors.ParserError as err:
+        raise click.ClickException(f"Could not read the view file. {err}") from err
+
+    if view_df.empty:
+        raise click.ClickException("The view file contains no regions.")
+    # Pandas may interpret excess fields as an index and shift every column.
+    if not isinstance(view_df.index, pd.RangeIndex):
+        raise click.ClickException("A view row has more fields than the view columns.")
+    return view_df
 
 
 @cli.command()
@@ -29,8 +50,8 @@ from .util import sniff_for_header
 )
 @click.option(
     "--orientation-col",
-    help="Columns name in the view with orientations of each region (+ or -)."
-    " If not providedand there is no column named 'strand' in the view file, assumes"
+    help="Column name in the view with orientations of each region (+ or -)."
+    " If not provided and there is no column named 'strand' in the view file, assumes"
     " all are forward oriented",
     default=None,
     type=str,
@@ -72,16 +93,16 @@ def rearrange(
         coordinates followed by the region name), with potential additional columns.
         Using --new-chrom-col and --orientation-col you can specify the new chromosome
         names and whether to invert each region (optional).
-        If has no header with column names, assumes the `new-chrom-col` is the fifth
-        column and `--orientation-col` is the sixth, if they exist.
+        For a file without a header, columns five and six are `new_chrom` and
+        `strand`, respectively, if present.
     new_chrom_col : str
         Column name in the view with new chromosome names.
         If not provided and there is no column named 'new_chrom' in the view file, uses
         original chromosome names.
     orientation_col : str
-        Columns name in the view with orientations of each region (+ or -). - means the
+        Column name in the view with orientations of each region (+ or -). - means the
         region will be inverted.
-        If not providedand there is no column named 'strand' in the view file, assumes
+        If not provided and there is no column named 'strand' in the view file, assumes
         all are forward oriented.
     assembly : str
         The name of the assembly for the new cooler. If None, uses the same as in the
@@ -92,18 +113,7 @@ def rearrange(
         (w)rite or (a)ppend to the output file (default: w)
     """
     clr = cooler.Cooler(in_path)
-    default_names = ["chrom", "start", "end", "name", "new_chrom", "strand"]
-    buf, names = sniff_for_header(view)
-    if names is not None:
-        # Simply take column names from the file
-        view_df = pd.read_table(buf, header=0, sep="\t")
-    else:
-        # Use default names
-        # If some are missing, pandas creates them with all NaNs
-        view_df = pd.read_csv(buf, names=default_names, sep="\t")
-        names = view_df.columns
-    # If additinal column names not provided, set them to defaults
-    # If additional columns are not in the view, raise
+    view_df = _read_view(view)
     if new_chrom_col is None:
         new_chrom_col = "new_chrom"
     elif new_chrom_col not in view_df.columns:
@@ -113,11 +123,12 @@ def rearrange(
     elif orientation_col not in view_df.columns:
         raise ValueError(f"Orientation col {orientation_col} not found in view columns")
 
-    # Fill NaNs in additional columns: if they were created here, will be filled with
-    # default values. Allows not specifying default values in the file, i.e. only
-    # regions that need to be inverted need to have "-" in orientation_col
-    view_df[new_chrom_col] = view_df[new_chrom_col].fillna(view_df["chrom"])
-    view_df[orientation_col] = view_df[orientation_col].fillna("+")
+    # The API supplies defaults for absent columns. Fill blank cells in columns
+    # that the file includes.
+    if new_chrom_col in view_df.columns:
+        view_df[new_chrom_col] = view_df[new_chrom_col].fillna(view_df["chrom"])
+    if orientation_col in view_df.columns:
+        view_df[orientation_col] = view_df[orientation_col].fillna("+")
     api.rearrange.rearrange_cooler(
         clr,
         view_df,

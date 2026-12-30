@@ -8,8 +8,7 @@ The version number identifies this derivative; it is **not an official Open2C
 release** and is not published to PyPI.
 
 See [release notes](RELEASE_NOTES.md), [compatibility and benchmarks](LOCAL_CHANGES.md),
-and [compartment API and validation](COMPARTMENT_UPGRADE.md). This repository imports a source snapshot
-from the v0.7.1 base linked above.
+and [compartment API and validation](COMPARTMENT_UPGRADE.md).
 
 ## Licensing
 
@@ -54,8 +53,8 @@ python -m pip check
 cooltools --version
 ```
 
-The constraints file selects the NumPy 1.26.4 runtime. For NumPy 2.5.2 on
-Python 3.12, use `python -m pip install "numpy==2.5.2" .` in a fresh environment.
+The constraints file selects the NumPy 1.26.4 runtime. For NumPy 2.5.5 on
+Python 3.12, use `python -m pip install "numpy==2.5.5" .` in a fresh environment.
 Build isolation selects NumPy 2 headers in both cases. Rebuild any older 0.8.0
 wheel compiled against NumPy 1.x before switching to NumPy 2. Other
 supported Python versions use the ranges in [requirements.txt](requirements.txt)

@@ -5,7 +5,7 @@ from click.testing import CliRunner
 import pytest
 
 import cooler
-from cooltools.api.eigdecomp import trans_eig
+from cooltools.api.eigdecomp import eigs_trans, trans_eig
 from cooltools.cli import cli
 import cooltools.api.saddle as saddle
 
@@ -99,6 +99,14 @@ def test_trans_eig_orientation(monkeypatch, solver_sign, phased):
         expected[0] *= -1
     np.testing.assert_array_equal(values, eigenvalues)
     np.testing.assert_allclose(actual, expected)
+
+
+def test_eigs_trans_rejects_misaligned_bin_ends(request):
+    clr = cooler.Cooler(op.join(request.fspath.dirname, "data/CN.mm9.10000kb.cool"))
+    track = clr.bins()[:][["chrom", "start", "end"]].assign(value=lambda df: np.arange(len(df)))
+    track.loc[3, "end"] -= 100
+    with pytest.raises(ValueError, match="bin ends"):
+        eigs_trans(clr, phasing_track=track)
 
 
 def test_eigs_trans_cli(request, tmpdir):

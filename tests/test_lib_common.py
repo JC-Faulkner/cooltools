@@ -128,7 +128,34 @@ def test_align_track_with_cooler_exact_partial_terminal_bin(tmp_path):
     pd.testing.assert_series_equal(aligned["value"], pd.Series([float("nan"), 0.43], name="value"))
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux implicit fork fallback")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux fork fallback")
+def test_pool_after_fork_method_lookup(monkeypatch):
+    import multiprocess
+    from threading import Event, Thread
+    from cooltools.lib.common import pool_decorator
+
+    @pool_decorator
+    def run(nproc=1, map_functor=map):
+        return list(map_functor(abs, [-2, -1]))
+
+    # A library querying the default method can set the process-wide context.
+    monkeypatch.setattr(multiprocess, "get_start_method", lambda allow_none: "fork")
+    stop = Event()
+    thread = Thread(target=stop.wait)
+    thread.start()
+    try:
+        with monkeypatch.context() as guard:
+            def reject_fork(method):
+                pytest.fail(f"unsafe multiprocessing context: {method}")
+
+            guard.setattr(multiprocess, "get_context", reject_fork)
+            assert run(2) == [2, 1]
+    finally:
+        stop.set()
+        thread.join()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux fork fallback")
 def test_pool_decorator_with_thread_and_no_main_file():
     script = dedent("""
         import os

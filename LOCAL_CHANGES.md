@@ -146,9 +146,8 @@ and pyBigWig 0.4.0 use NumPy 2 headers for both the baseline and NumPy 2.5.5.
 Keep pysam 0.23.3 with the local pairtools wheel, and observe the NumPy
 upper bound of the installed Numba version.
 
-On Linux, a multithreaded parent using the implicit fork default starts
-isolated Loky workers through joblib. Explicit multiprocess contexts and
-custom maps remain available. Both passes of dots share one pool. BigWig
+On Linux, multithreaded parents using fork start isolated Loky workers through
+joblib. Other start methods and caller-supplied maps remain available. Both passes of dots share one pool. BigWig
 export checks 32-bit ranges and uses contiguous arrays when supported.
 Build a wheel using the command above. In a prepared CPython 3.12 Linux x86_64
 environment, install the resulting wheel:

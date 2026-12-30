@@ -592,7 +592,7 @@ def pool_decorator(func):
     """Supply an ordered map to a function with a ``map_functor`` argument.
 
     For ``nproc > 1``, use workers from multiprocess, or start fresh interpreters
-    when an implicit Linux fork would copy a process with multiple threads.
+    when a Linux fork would copy a process with multiple threads.
     For a single worker, use the built-in map. A caller-supplied map takes
     precedence.
 
@@ -620,12 +620,8 @@ def pool_decorator(func):
 
         configured_method = multiprocess.get_start_method(allow_none=True)
         start_method = configured_method or multiprocess.get_all_start_methods()[0]
-        if (
-            configured_method is None
-            and start_method == "fork"
-            and sys.platform == "linux"
-            and _has_native_threads()
-        ):
+        # Querying the default start method can already have selected fork.
+        if start_method == "fork" and sys.platform == "linux" and _has_native_threads():
             from joblib.externals.loky import ProcessPoolExecutor
             from joblib.externals.loky.backend.context import get_context
 

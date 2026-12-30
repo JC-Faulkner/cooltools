@@ -3,8 +3,12 @@ import bioframe
 import os.path as op
 
 import numpy as np
+import pandas as pd
+import pytest
+from click.testing import CliRunner
 
 from cooltools.api.rearrange import rearrange_cooler
+from cooltools.cli import cli
 from pandas.testing import assert_frame_equal
 
 
@@ -136,3 +140,92 @@ def test_rearrange_cooler(request):
         ::-1, :
     ]
     assert np.array_equal(old_trans_m, reordered_inverted_trans_m, equal_nan=True)
+
+
+@pytest.fixture
+def rearrange_cli_cooler(tmp_path):
+    path = str(tmp_path / "input.cool")
+    bins = pd.DataFrame(
+        {"chrom": "chr1", "start": np.arange(0, 40, 10), "end": np.arange(10, 50, 10)}
+    )
+    bin1, bin2 = np.triu_indices(len(bins))
+    pixels = pd.DataFrame(
+        {"bin1_id": bin1, "bin2_id": bin2, "count": np.arange(1, len(bin1) + 1)}
+    )
+    cooler.create_cooler(path, bins, pixels)
+    return cooler.Cooler(path)
+
+
+@pytest.mark.parametrize("ncols", [4, 5, 6])
+@pytest.mark.parametrize("header", [False, True])
+@pytest.mark.parametrize("nregions", [1, 2])
+def test_rearrange_cli_view_formats(tmp_path, rearrange_cli_cooler, ncols, header, nregions):
+    columns = ["chrom", "start", "end", "name", "new_chrom", "strand"]
+    rows = [columns[:ncols]] if header else []
+    region_size = 40 // nregions
+    for i in range(nregions):
+        row = ["chr1", str(i * region_size), str((i + 1) * region_size),
+               f"region{i}", f"new{i}", "-"]
+        rows.append(row[:ncols])
+    view = tmp_path / "view.bed"
+    view.write_text("".join("\t".join(row) + "\n" for row in rows))
+    output = str(tmp_path / "output.cool")
+
+    result = CliRunner().invoke(
+        cli, ["rearrange", rearrange_cli_cooler.uri, output, "--view", str(view)],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    rearranged = cooler.Cooler(output)
+    expected_chroms = ["chr1"] if ncols == 4 else [f"new{i}" for i in range(nregions)]
+    assert rearranged.chromnames == expected_chroms
+    order = np.arange(4)
+    if ncols == 6:
+        order = order.reshape(nregions, -1)[:, ::-1].ravel()
+    original = rearrange_cli_cooler.matrix(balance=False)[:]
+    np.testing.assert_array_equal(
+        rearranged.matrix(balance=False)[:], original[np.ix_(order, order)]
+    )
+
+
+def test_rearrange_cli_custom_columns(tmp_path, rearrange_cli_cooler):
+    view = tmp_path / "view.tsv"
+    view.write_text(
+        "name\tend\tdirection\tchrom\tstart\tcontig\tnote\n"
+        "left\t20\t-\tchr1\t0\treversed\tfirst\n"
+        "right\t40\t\tchr1\t20\t\tsecond\n"
+    )
+    output = str(tmp_path / "output.cool")
+    result = CliRunner().invoke(
+        cli,
+        ["rearrange", rearrange_cli_cooler.uri, output, "--view", str(view),
+         "--new-chrom-col", "contig", "--orientation-col", "direction"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    rearranged = cooler.Cooler(output)
+    assert rearranged.chromnames == ["reversed", "chr1"]
+    order = [1, 0, 2, 3]
+    original = rearrange_cli_cooler.matrix(balance=False)[:]
+    np.testing.assert_array_equal(
+        rearranged.matrix(balance=False)[:], original[np.ix_(order, order)]
+    )
+
+
+@pytest.mark.parametrize(
+    "view_data",
+    ["chrom\tstart\tend\tname\nchr1\t0\t40\tregion\textra\n",
+     "chr1\t0\t40\tregion\tchr1\t+\textra\n"],
+)
+def test_rearrange_cli_rejects_excess_fields(tmp_path, rearrange_cli_cooler, view_data):
+    view = tmp_path / "view.tsv"
+    view.write_text(view_data)
+    output = tmp_path / "output.cool"
+    result = CliRunner().invoke(
+        cli,
+        ["rearrange", rearrange_cli_cooler.uri, str(output), "--view", str(view)],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 1, result.output
+    assert "more fields than the view columns" in result.output
+    assert not output.exists()

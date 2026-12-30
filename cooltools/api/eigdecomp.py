@@ -575,9 +575,6 @@ def eigs_trans(
 
     lo = partition[0]
     hi = partition[-1]
-    A = clr.matrix(balance=clr_weight_name)[lo:hi, lo:hi]
-    bins = clr.bins()[lo:hi]
-
     if phasing_track is not None:
         phasing_track = align_track_with_cooler(
             phasing_track,
@@ -585,12 +582,15 @@ def eigs_trans(
             view_df=view_df,
             clr_weight_name=clr_weight_name,
             mask_clr_bad_bins=True,
-            drop_track_na=True # this adds check for chromosomes that have all missing values
+            drop_track_na=True,
+            check_bin_ends=True,
         )
         phasing_track_values = phasing_track["value"].values[lo:hi]
     else:
         phasing_track_values = None
 
+    A = clr.matrix(balance=clr_weight_name)[lo:hi, lo:hi]
+    bins = clr.bins()[lo:hi]
     eigvals, eigvecs = trans_eig(
         A,
         partition,
