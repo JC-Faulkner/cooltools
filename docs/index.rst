@@ -27,45 +27,34 @@ Installation
 Requirements
 ------------
 
-- Python 3.7+
-- Scientific Python packages
+- Python 3.9–3.12
+- A C compiler for source builds
 
 Install using pip
 -----------------
 
-Compile and install `cooltools` and its Python dependencies from
-PyPI using pip:
+Clone and install the cfizz derivative in a Python 3.12 environment.
 
 .. code-block:: bash
 
-    $ pip install cooltools
+    git clone https://github.com/JC-Faulkner/cooltools.git
+    cd cooltools
+    python -m pip install -c constraints-cfizz.txt .
 
-or install the latest version directly from github:
-
-.. code-block:: bash
-
-    $ pip install https://github.com/open2c/cooltools/archive/refs/heads/master.zip
+The constraints select NumPy 1.26.4 and the Bioframe fork for pandas 3.
+The `repository installation guide <https://github.com/JC-Faulkner/cooltools#installation>`_
+also covers NumPy 2.5.5 and offline installation.
 
 
 Install the development version
 -------------------------------
 
-Finally, you can install the latest development version of `cooltools` from
-github. First, make a local clone of the github repository:
+From the clone, install in editable mode to make Python source changes
+available immediately.
 
 .. code-block:: bash
 
-    $ git clone https://github.com/open2c/cooltools
-
-Then, you can compile and install `cooltools` in
-`development mode <https://setuptools.readthedocs.io/en/latest/setuptools.html#development-mode>`_,
-which installs the package without moving it to a system folder and thus allows
-immediate live-testing any changes in the python code.
-
-.. code-block:: bash
-
-    $ cd cooltools
-    $ pip install -e ./
+    python -m pip install -c constraints-cfizz.txt -e .
 
 
 .. toctree::

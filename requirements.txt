@@ -1,4 +1,4 @@
-bioframe>=0.4.1
+bioframe==0.8.0+cfizz.1
 click>=7
 cooler>=0.10.4,<0.13
 h5py

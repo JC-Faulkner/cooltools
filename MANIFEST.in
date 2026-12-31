@@ -8,7 +8,6 @@ include requirements-dev.txt
 include LOCAL_CHANGES.md
 include COMPARTMENT_UPGRADE.md
 include constraints-cfizz.txt
-recursive-include compat/bioframe *.py README.md
 recursive-include benchmarks *.py
 recursive-include benchmarks *.json
 

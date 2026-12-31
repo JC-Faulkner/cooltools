@@ -60,8 +60,8 @@ The cfizz integration checks use the same Linux x86-64 CPython 3.12 wheel
 with NumPy 1.26.4 and 2.5.2, cooler 0.12.1, pandas 3.0.6 and SciPy 1.17.1.
 An older wheel compiled against NumPy 1.x must be rebuilt for NumPy 2.
 
-Use the default isolated build and a C compiler. The constraints file selects
-the original cfizz runtime after the build.
+Use the default isolated build and a C compiler. The constraints select the
+NumPy 1.26.4 runtime and Bioframe `0.8.0+cfizz.1` after the build.
 
 ```bash
 python -m pip wheel --no-deps --wheel-dir dist .
@@ -150,7 +150,9 @@ On Linux, multithreaded parents using fork start isolated Loky workers through
 joblib. Other start methods and caller-supplied maps remain available. Both passes of dots share one pool. BigWig
 export checks 32-bit ranges and uses contiguous arrays when supported.
 Build a wheel using the command above. In a prepared CPython 3.12 Linux x86_64
-environment, install the resulting wheel:
+environment with Bioframe `0.8.0+cfizz.1` and the other runtime dependencies
+installed, install the resulting wheel. See [README.md](README.md#installation)
+to prepare a wheelhouse for a fresh offline installation.
 
 ```bash
 python -m pip install --force-reinstall --no-index --no-deps dist/cooltools-0.8.0-cp312-cp312-linux_x86_64.whl

@@ -53,14 +53,38 @@ python -m pip check
 cooltools --version
 ```
 
-The constraints file selects the NumPy 1.26.4 runtime. For NumPy 2.5.5 on
-Python 3.12, use `python -m pip install "numpy==2.5.5" .` in a fresh environment.
+The constraints file selects NumPy 1.26.4 and pins the Bioframe
+`0.8.0+cfizz.1` source archive by commit and SHA-256. This Bioframe version
+fixes pandas 3 single-column grouping warnings in `merge` and `cluster`.
+For NumPy 2.5.5 on Python 3.12, replace the NumPy pin in a copy of the
+constraints and install in a fresh environment.
+
+```bash
+numpy_constraints=$(mktemp)
+sed 's/^numpy==.*/numpy==2.5.5/' constraints-cfizz.txt > "$numpy_constraints"
+python -m pip install -c "$numpy_constraints" .
+rm "$numpy_constraints"
+```
+
 Build isolation selects NumPy 2 headers in both cases. Rebuild any older 0.8.0
-wheel compiled against NumPy 1.x before switching to NumPy 2. Other
-supported Python versions use the ranges in [requirements.txt](requirements.txt)
-and require separate validation. `pip install cooltools` without a source path
-installs the upstream PyPI package, not this derivative. For reproducible use,
-check out the desired commit before building.
+wheel compiled against NumPy 1.x before switching to NumPy 2. Other supported
+Python versions require separate validation with the versions permitted by
+[requirements.txt](requirements.txt). For reproducible use, check out the
+desired cooltools commit before building.
+
+For offline installation, build the wheelhouse on a connected machine with
+the same Python version and platform as the target.
+
+```bash
+python -m pip wheel -c constraints-cfizz.txt --wheel-dir wheelhouse .
+```
+
+Copy `wheelhouse` to the target and install from it in a fresh environment.
+
+```bash
+python -m pip install --no-index --find-links wheelhouse 'cooltools==0.8.0'
+python -m pip check
+```
 
 For `--bigwig` output from `eigs-cis`, `eigs-trans`, `insulation`, `coverage`
 or `virtual4c`, install the optional writer with
@@ -78,8 +102,6 @@ The CLI also accepts `--random-state 42`. In Python, use
 `cooltools.eigs_trans(clr, random_state=42)`. The seed controls both rounds
 of cis contact imputation and the iterative solver. Omitting it preserves the
 previous behavior. Use a phasing track to orient eigenvectors for A/B labels.
-
-For pandas 3 with Bioframe 0.8.0, the [optional Bioframe patch](compat/bioframe/README.md) fixes single-column grouping warnings from merge and cluster.
 
 To test an installed build, run from outside the checkout (replace `/path/to`
 with the clone's absolute parent directory):
