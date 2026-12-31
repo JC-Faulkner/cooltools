@@ -1,4 +1,8 @@
 """Boundary cases for matrix kernels used by cfizz and Cooler 0.12."""
+import os
+import subprocess
+import sys
+
 import cooler
 import numpy as np
 import pandas as pd
@@ -143,3 +147,38 @@ def test_cython_diagonal_only_bin_has_no_effect_on_balance():
     np.testing.assert_array_equal(out, a)
     np.testing.assert_array_equal(bias, np.ones(3))
     assert report == (True, 1)
+
+
+def test_read_only_numba_cache(tmp_path):
+    # A file in place of the sole cache directory also works when CI runs as root.
+    blocked = tmp_path / "cache"
+    blocked.write_text("keep")
+    env = dict(os.environ, NUMBA_CACHE_DIR=str(blocked),
+               NUMBA_CACHE_LOCATOR_CLASSES="UserProvidedCacheLocator")
+    script = """
+import numpy as np
+from cooltools.api.insulation import _accumulate_insulation
+from cooltools.lib._compartment import _dense_oe_inplace, _dense_support
+a = np.full((3, 3), 4.)
+np.testing.assert_array_equal(_dense_support(a, 1), [2, 2, 2])
+_dense_oe_inplace(a, np.ones(3, dtype=bool), np.arange(4))
+np.testing.assert_array_equal(a, np.ones((3, 3)))
+counts, values = np.zeros(3), np.zeros(3)
+_accumulate_insulation(np.array([0]), np.array([2]), np.array([4]),
+                       np.array([0.5]), 2, 1, counts, values, True)
+np.testing.assert_array_equal(counts, [0, 4, 0])
+np.testing.assert_array_equal(values, [0, 0.5, 0])
+"""
+    subprocess.run([sys.executable, "-Werror", "-c", script], env=env, check=True)
+    assert blocked.read_text() == "keep"
+
+
+def test_numba_cache_preserves_other_errors(monkeypatch):
+    def fail(**options):
+        if options.get("cache"):
+            raise RuntimeError("invalid cache locator configuration")
+        return lambda f: f
+
+    monkeypatch.setattr(numutils.numba, "njit", fail)
+    with pytest.raises(RuntimeError, match="invalid cache locator configuration"):
+        numutils._cached_njit(lambda x: x)

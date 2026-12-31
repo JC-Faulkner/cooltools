@@ -6,7 +6,6 @@ from functools import partial
 import numpy as np
 import pandas as pd
 import cooler
-from numba import njit
 from skimage.filters import threshold_li, threshold_otsu
 
 from ..lib._query import CSRSelector
@@ -42,7 +41,7 @@ def get_n_pixels(bad_bin_mask, window=10, ignore_diags=2):
     return n_pixels.astype(float)
 
 
-@njit(cache=True)
+@numutils._cached_njit
 def _accumulate_insulation(i, j, counts, balanced, window, ignore_diags,
                            sum_counts, sum_balanced, use_balanced):
     """Accumulate each pixel only into the diamonds that contain it.

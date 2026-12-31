@@ -6,7 +6,6 @@ clipping used by the dense algorithm; it never forms the dense rank-one term.
 """
 import numbers
 import numpy as np
-from numba import njit
 from scipy import linalg, signal, sparse
 from scipy.sparse.linalg import LinearOperator, eigsh, ArpackNoConvergence
 
@@ -36,7 +35,7 @@ def validate_options(n_eigs, ignore_diags, clip_percentile, min_bin_contacts,
         raise ValueError("solver_maxiter must be a positive integer or None")
 
 
-@njit(cache=True)
+@numutils._cached_njit
 def _dense_oe_inplace(data, good, edges):
     """Same summation order as numutils.observed_over_expected, without copies."""
     n = len(data)
@@ -58,7 +57,7 @@ def _dense_oe_inplace(data, good, edges):
                         data[j, j + d] /= mean
 
 
-@njit(cache=True)
+@numutils._cached_njit
 def _dense_support(data, ignore_diags):
     support = np.zeros(len(data), dtype=np.int64)
     for i in range(len(data)):

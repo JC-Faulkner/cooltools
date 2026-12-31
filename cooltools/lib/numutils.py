@@ -18,6 +18,17 @@ from ._numutils import (
 )
 
 
+def _cached_njit(func):
+    """Keep JIT compilation available on read-only installations without a cache."""
+    try:
+        return numba.njit(cache=True)(func)
+    except RuntimeError as exc:
+        message = str(exc)
+        if not (message.startswith("cannot cache function ") and "no locator available" in message):
+            raise
+        return numba.njit(cache=False)(func)
+
+
 def get_diag(arr, i=0):
     """Get the i-th diagonal of a matrix.
     This solution was borrowed from

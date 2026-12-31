@@ -19,6 +19,8 @@ project is a separate distribution channel.
 - Iterative correction reports completed iterations. Zero steps return an
   unchanged copy with unit biases. Empty or unsupported inputs raise an error.
   Cython balancing skips rows left without contacts after diagonal exclusion.
+- Insulation and dense compartment kernels still run when Numba cannot
+  find a writable cache directory.
 - Build requirements are declared in pyproject.toml.
 
 ## Maintenance update (2026-12-29)
