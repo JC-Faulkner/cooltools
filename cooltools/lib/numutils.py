@@ -694,7 +694,7 @@ def iterative_correction_symmetric(
     """
     N = len(x)
 
-    _x = x.copy()
+    _x = x.astype(np.float64)
     if ignore_diags > 0:
         for d in range(0, ignore_diags):
             for j in range(0, N - d):
@@ -766,7 +766,7 @@ def iterative_correction_asymmetric(x, max_iter=1000, tol=1e-5, verbose=False):
         status and used number of iterations
     """
     N2, N = x.shape
-    _x = x.copy()
+    _x = x.astype(np.float64)
     totalBias = np.ones(N, np.double)
     totalBias2 = np.ones(N2, np.double)
     iternum = 0

@@ -204,13 +204,21 @@ def fake_cis(
         fill, 2 = invalid pixels to ignore.
 
     """
-    cdef int N = data.shape[0]
-    cdef int i, j, row_or_col, src_i, src_j
-
+    if data is None or mask is None:
+        raise ValueError("data and mask are required")
+    cdef Py_ssize_t N = data.shape[0]
+    cdef Py_ssize_t i, j, row_or_col, src_i, src_j
+    if data.shape[1] != N or mask.shape[0] != N or mask.shape[1] != N:
+        raise ValueError("data and mask must be square and have matching shapes")
+    if N == 0:
+        return
+    # A target with no source in either row would never leave the sampler.
+    cdef np.ndarray[np.uint8_t, ndim=1] row_min = mask.min(axis=1)
     for i in range(N):
         for j in range(i, N):
-
-            if mask[i, j] == 1:  # valid target pixel?
+            if mask[i, j] == 1:
+                if row_min[i] and row_min[j]:
+                    raise ValueError("No source pixel for cis target")
                 while True:
                     row_or_col = c_libc_random() % 2
                     if row_or_col == 0:

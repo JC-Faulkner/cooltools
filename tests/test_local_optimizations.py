@@ -161,3 +161,20 @@ def test_cis_eig_clipping_matches_reference_without_mutating_input(masked):
     for actual, expected in zip(actual_vecs, vecs):
         sign = np.sign(np.nansum(actual * expected))
         np.testing.assert_allclose(actual * sign, expected, rtol=1e-9, atol=1e-11)
+
+
+@pytest.mark.parametrize("symmetric", [True, False])
+def test_iterative_correction_preserves_fractional_updates(symmetric):
+    matrix = np.array([[1, 7, 4], [7, 3, 4], [4, 4, 4]])
+    if symmetric:
+        correct = numutils.iterative_correction_symmetric
+    else:
+        matrix = matrix[:2]
+        correct = numutils.iterative_correction_asymmetric
+    expected = correct(matrix.astype(np.float64), max_iter=5)
+    for dtype in (np.int64, np.float32):
+        data = matrix.astype(dtype)
+        result = correct(data, max_iter=5)
+        np.testing.assert_array_equal(data, matrix)
+        for actual, reference in zip(result, expected):
+            np.testing.assert_array_equal(actual, reference)

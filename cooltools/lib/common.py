@@ -164,15 +164,14 @@ def assign_view_auto(
         assigned to both sides match, np.nan if not.
         Default "region"
     force : bool, True or False
-        if features already have features_view_col (paired or not, depending on the feature types),
-        should we re-wrtie region columns or keep them. 
+        Recompute existing region assignments on a new frame. With False,
+        retain existing assignments when all required columns are present.
     """
     if set(cols_unpaired).issubset(features.columns.astype(str)):
-        if set([features_view_col_unpaired]).issubset(features.columns.astype(str)):
-            if force:
-                features.drop([features_view_col_unpaired], inplace=True, axis=1)
-            else:
+        if features_view_col_unpaired in features.columns:
+            if not force:
                 return features
+            features = features.drop(columns=[features_view_col_unpaired])
 
         features = bioframe.assign_view(
             features,
@@ -185,11 +184,11 @@ def assign_view_auto(
         )
 
     elif set(cols_paired).issubset(features.columns.astype(str)):
-        if set(features_view_cols_paired).issubset(features.columns.astype(str)):
-            if force:
-                features.drop(features_view_cols_paired, inplace=True, axis=1)
-            else:
+        existing = [col for col in features_view_cols_paired if col in features.columns]
+        if existing:
+            if not force and len(existing) == len(features_view_cols_paired):
                 return features
+            features = features.drop(columns=existing)
 
         features = assign_view_paired(
             features=features,
@@ -533,26 +532,32 @@ def align_track_with_cooler(
     track_values = track_bins.loc[matched].set_index("_bin_id")["value"]
     clr_track["value"] = track_values.reindex(clr_track.index)
 
-    num_valid_bins = valid_bins.sum()
-    if drop_track_na:
-        num_assigned_bins = (clr_track["value"].notna() & valid_bins).sum()
-    else:
-        num_assigned_bins = valid_bins.loc[track_values.index].sum()
-    if num_assigned_bins == 0:
-        raise ValueError("no track values assigned to cooler bintable")
-    elif num_assigned_bins < 0.5 * num_valid_bins:
-        warnings.warn("less than 50% of valid bins have been assigned a value")
-
+    # Count each valid bin in the requested view once. Full coverage of a
+    # short view should not trigger a sparse whole-genome track warning.
+    in_view = np.zeros(len(clr_track), dtype=bool)
+    empty_region = None
     for region in view_df[coordinates].itertuples(index=False, name=None):
         track_region = bioframe.select(clr_track, region)
-        if drop_track_na:
-            num_assigned_region_bins = track_region["value"].notna().sum()
-        else:
-            num_assigned_region_bins = len(track_region["value"])
-        if num_assigned_region_bins == 0:
-            raise ValueError(
-                f"no track values assigned to region {bioframe.to_ucsc_string(region)}"
-            )
+        in_view[track_region.index] = True
+        if empty_region is None and (
+            track_region.empty or (drop_track_na and not track_region["value"].notna().any())
+        ):
+            empty_region = region
+
+    selected = valid_bins & in_view
+    if drop_track_na:
+        num_assigned_bins = (clr_track["value"].notna() & selected).sum()
+    else:
+        num_assigned_bins = selected.loc[track_values.index].sum()
+    if num_assigned_bins == 0:
+        raise ValueError("no track values assigned to cooler bintable in requested view")
+    if num_assigned_bins < 0.5 * selected.sum():
+        warnings.warn("less than 50% of valid bins have been assigned a value")
+    if empty_region is not None:
+        raise ValueError(
+            f"no track values assigned to region {bioframe.to_ucsc_string(empty_region)}"
+        )
+
     if mask_clr_bad_bins:
         clr_track.loc[~valid_bins, "value"] = np.nan
 

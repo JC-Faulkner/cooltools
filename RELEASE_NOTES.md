@@ -6,6 +6,15 @@ authorship. Version **0.8.0** identifies this independently maintained derivativ
 not an official Open2C release. Install from this repository; the upstream PyPI
 project is a separate distribution channel.
 
+## Maintenance update (2026-12-31)
+
+- Trans decomposition accepts a seed and uses floating-point correction for
+  all numeric weights. Both samplers use the same coverage mask. Invalid
+  partitions and empty or constant trans matrices raise an error.
+- Custom trans partitions use absolute Cooler bin offsets. Track coverage
+  checks use the selected regions.
+- Pileup keeps existing region columns in the caller's input table.
+
 ## Maintenance update (2026-12-29)
 
 - Compartment phasing now reads the supplied signal even when the Cooler has a
@@ -48,10 +57,10 @@ in the cfizz project; installing this package does not update cfizz itself.
 
 ## Validation and performance
 
-Validation used the same CPython 3.12 Linux wheel for the cooltools and cfizz
-suites on NumPy 1.26.4 and 2.5.2 with cooler 0.12.1. Tests read back BigWig
+The current CPython 3.12 Linux wheel was tested with NumPy 1.26.4 and 2.5.5
+and cooler 0.12.1. Tests read back BigWig
 coordinates and signal values and compare them with the corresponding TSVs.
-The two runtimes reproduced
+An earlier comparison on NumPy 1.26.4 and 2.5.2 reproduced
 the reference compartment labels for all 200 bins at 100 kb and all 800 bins
 at 25 kb in a human HFF chr1 0–20 Mb subset. These comparisons check numerical
 consistency. They do not measure biological accuracy or genome-wide performance.
@@ -73,7 +82,7 @@ or evidence of improved biological classification accuracy.
 
 Follow [README.md](README.md) to build and install. `constraints-cfizz.txt` records
 the NumPy 1.26.4 runtime for Python 3.12. Rebuild older wheels using NumPy 2
-headers and Cython 3 to use the same wheel with NumPy 1.26.4 and 2.5.2.
+headers and Cython 3 to use the same wheel with NumPy 1.26.4 and 2.5.5.
 Python 3.13+, future cooler versions and other platforms need separate validation. A/B interpretation
 requires a meaningful phasing track; deterministic numerical signs alone do not
 identify A and B compartments.

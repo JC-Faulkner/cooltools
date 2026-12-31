@@ -5,6 +5,7 @@ include LICENSE
 include LICENSE-MITNC
 include requirements.txt
 include requirements-dev.txt
+include requirements-bioframe.txt
 include LOCAL_CHANGES.md
 include COMPARTMENT_UPGRADE.md
 include constraints-cfizz.txt

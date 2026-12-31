@@ -198,16 +198,34 @@ def cis_eig(
     return eigvals, eigvecs, diagnostics
 
 
+def _trans_partition(partition, n_bins, *, allow_subset=False):
+    """Validate absolute cooler offsets or the full extent of a dense matrix."""
+    bounds = np.asarray(partition)
+    if (bounds.ndim != 1 or bounds.size < 3 or bounds.dtype.kind not in "iu"
+            or bounds[0] < 0 or bounds[-1] > n_bins
+            or np.any(bounds[1:] <= bounds[:-1])
+            or (not allow_subset and (bounds[0] != 0 or bounds[-1] != n_bins))):
+        raise ValueError(
+            "Invalid partition: expected at least two regions with strictly "
+            f"increasing integer bin offsets between 0 and {n_bins}"
+        )
+    return bounds.astype(np.intp, copy=False)
+
+
 def _filter_heatmap(A, transmask, perc_top, perc_bottom):
-    # Truncate trans blowouts
-    lim = np.percentile(A[transmask], perc_top)
     tdata = A[transmask]
-    tdata[tdata > lim] = lim
+    if not tdata.size:
+        raise ValueError("No valid trans contacts between partitions")
+    if not np.isfinite(tdata).all():
+        raise ValueError("Nonfinite trans contacts between valid bins")
+    lim = np.percentile(tdata, perc_top)
+    np.minimum(tdata, lim, out=tdata)
     A[transmask] = tdata
 
-    # Remove bins with poor coverage in trans
     marg = np.sum(A, axis=0)
-    marg_nz = marg[np.sum(A, axis=0) > 0]
+    marg_nz = marg[marg > 0]
+    if not marg_nz.size:
+        raise ValueError("No positive trans contacts after clipping")
     min_cutoff = np.percentile(marg_nz, perc_bottom)
     dropmask = (marg > 0) & (marg < min_cutoff)
     A[dropmask, :] = 0
@@ -215,24 +233,13 @@ def _filter_heatmap(A, transmask, perc_top, perc_bottom):
     return A
 
 
-def _fake_cis(A, cismask):
-    cismask = cismask.astype(np.uint8)
-    s = np.abs(np.sum(A, axis=0)) <= 1e-10
-    cismask[:, s] = 2
-    cismask[s, :] = 2
-    numutils.fake_cis(A, cismask)
-    return A
-
-
-def _fake_cis_seeded(A, partition, rng):
+def _fake_cis_seeded(A, partition, valid_bins, rng):
     """Fill valid cis pixels in place using a local random generator."""
-    invalid = np.abs(np.sum(A, axis=0)) <= 1e-10
-    valid_bins = np.flatnonzero(~invalid)
     block_bounds = np.searchsorted(valid_bins, partition)
 
     for start, stop in zip(block_bounds[:-1], block_bounds[1:]):
         cis_bins = valid_bins[start:stop]
-        if not len(cis_bins) or len(cis_bins) == len(valid_bins):
+        if not len(cis_bins):
             continue
         trans_bins = np.concatenate((valid_bins[:start], valid_bins[stop:]))
         n_sources = len(trans_bins)
@@ -263,10 +270,12 @@ def trans_eig(
     Parameters
     ----------
     A : 2D array
-        balanced whole genome contact matrix
+        Balanced, symmetric, nonnegative contact matrix. Empty bins and
+        bins masked with NaN are excluded. Computation uses float64.
     partition : sequence of int
         bin offset of each contiguous region to treat separately (e.g.,
-        chromosomes or chromosome arms)
+        chromosomes or chromosome arms). Supply at least two regions,
+        starting at 0 and ending at the number of bins.
     n_eigs : int
         number of eigenvectors to compute; default = 3
     perc_top : float (percentile)
@@ -321,54 +330,65 @@ def trans_eig(
         sample_rng = np.random.default_rng(sample_seed)
         solver_rng = np.random.default_rng(solver_seed)
 
-    A = np.array(A)
-    if A.shape[0] != A.shape[1]:
-        raise ValueError("A is not symmetric")
+    if (isinstance(n_eigs, (bool, np.bool_))
+            or not isinstance(n_eigs, (int, np.integer)) or n_eigs < 1):
+        raise ValueError("n_eigs must be a positive integer")
+    if phasing_track is None and sort_metric is not None and sort_metric is not False:
+        raise ValueError("sort_metric requires a phasing_track")
 
-    n_bins = A.shape[0]
-    if not (
-        partition[0] == 0 and partition[-1] == n_bins and np.all(np.diff(partition) > 0)
-    ):
-        raise ValueError(
-            "Not a valid partition. Must be a monotonic sequence "
-            "from 0 to {}.".format(n_bins)
-        )
+    # Both clipping and balancing write fractional values into this copy.
+    A = np.array(A, dtype=np.float64, copy=True)
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError("The trans contact matrix must be square")
+    partition = _trans_partition(partition, len(A))
+    for lo, hi in zip(partition[:-1], partition[1:]):
+        A[lo:hi, lo:hi] = 0
+    if np.any(A < 0) or np.isinf(A).any():
+        raise ValueError("Expected nonnegative trans contacts without infinities")
+    # Check symmetry before a coverage filter can hide one-sided contacts.
+    for lo in range(0, len(A), 128):
+        if not np.allclose(A[lo:lo + 128], A.T[lo:lo + 128], rtol=1e-7,
+                           atol=0, equal_nan=True):
+            raise ValueError("The trans contact matrix must be symmetric")
 
-    # Delete cis data and create trans mask
-    extents = zip(partition[:-1], partition[1:])
-    part_ids = []
-    for n, (i0, i1) in enumerate(extents):
-        A[i0:i1, i0:i1] = 0
-        part_ids.extend([n] * (i1 - i0))
-    part_ids = np.array(part_ids)
+    part_ids = np.repeat(np.arange(len(partition) - 1), np.diff(partition))
     is_trans = part_ids[:, None] != part_ids[None, :]
+    good = np.nansum(A, axis=0) > 0
+    A[~good, :] = 0
+    A[:, ~good] = 0
+    _filter_heatmap(A, is_trans & np.logical_and.outer(good, good), perc_top, perc_bottom)
 
-    is_bad_bin = np.nansum(A, axis=0) == 0
-    is_good_bin = ~is_bad_bin
-    is_valid = np.logical_and.outer(is_good_bin, is_good_bin)
-    A[is_bad_bin, :] = 0
-    A[:, is_bad_bin] = 0
-
-    A = _filter_heatmap(A, is_trans & is_valid, perc_top, perc_bottom)
-    is_bad_bin = np.nansum(A, axis=0) == 0
-    is_good_bin = ~is_bad_bin
-    is_valid = np.logical_and.outer(is_good_bin, is_good_bin)
-    A[is_bad_bin, :] = 0
-    A[:, is_bad_bin] = 0
-
-    # Fake cis and re-balance
+    # A fixed absolute coverage threshold would make the result depend on the
+    # scale of the weights. Both samplers must use the same post-filter bins.
+    good = A.sum(axis=0) > 0
+    valid_bins = np.flatnonzero(good)
+    if not valid_bins.size or part_ids[valid_bins[0]] == part_ids[valid_bins[-1]]:
+        raise ValueError("No trans contacts between partitions after filtering")
+    if sample_rng is None:
+        cismask = (~is_trans).astype(np.uint8)
+        cismask[~good, :] = 2
+        cismask[:, ~good] = 2
     for _ in range(2):
         if sample_rng is None:
-            A = _fake_cis(A, ~is_trans)
+            numutils.fake_cis(A, cismask)
         else:
-            _fake_cis_seeded(A, partition, sample_rng)
+            _fake_cis_seeded(A, partition, valid_bins, sample_rng)
         A = numutils.iterative_correction_symmetric(A)[0]
 
-    Abar = np.mean(A[is_valid])
-    O = (A - Abar) / Abar
-    O[is_bad_bin, :] = 0
-    O[:, is_bad_bin] = 0
-    eigvecs, eigvals = numutils.get_eig(O, n_eigs, mask_zero_rows=True, rng=solver_rng)
+    # Test the range before centering: the mean of a constant array may
+    # differ from its entries by one rounding unit.
+    contacts = A[np.logical_and.outer(good, good)]
+    if np.ptp(contacts) == 0:
+        raise ValueError("No variation in balanced trans contacts")
+    mean = contacts.mean()
+    del contacts
+    if not np.isfinite(mean) or mean <= 0:
+        raise ValueError("Invalid mean trans contact after balancing")
+    A -= mean
+    A /= mean
+    A[~good, :] = 0
+    A[:, ~good] = 0
+    eigvecs, eigvals = numutils.get_eig(A, n_eigs, mask_zero_rows=True, rng=solver_rng)
 
     eigvecs /= np.sqrt(np.nansum(eigvecs ** 2, axis=1))[:, None]
     eigvecs *= np.sqrt(np.abs(eigvals))[:, None]
@@ -599,7 +619,9 @@ def eigs_trans(
     """Compute trans eigenvectors from a balanced cooler.
 
     Pass a nonnegative integer as ``random_state`` to seed replacement cis
-    contacts and the eigensolver. See ``trans_eig`` for the other options.
+    contacts and the eigensolver. A custom ``partition`` contains absolute
+    cooler bin offsets and may select a contiguous subset of the genome.
+    See ``trans_eig`` for the other options.
     """
 
     try:
@@ -609,21 +631,20 @@ def eigs_trans(
             f"provided cooler is not balanced or {clr_weight_name} is missing"
         ) from e
 
-    # TODO: implement usage of view for eigs_trans
-    view_df = None
-    if view_df is None:
-        view_df = make_cooler_view(clr)
-    else:
-        raise NotImplementedError("views are not currently implemented for eigs_trans")
-
+    n_bins = len(clr.bins())
     if partition is None:
-        partition = np.r_[
-            [clr.offset(chrom) for chrom in clr.chromnames], len(clr.bins())
-        ]
-
-    lo = partition[0]
-    hi = partition[-1]
+        partition = [clr.offset(chrom) for chrom in clr.chromnames] + [n_bins]
+    partition = _trans_partition(partition, n_bins, allow_subset=True)
+    lo, hi = partition[0], partition[-1]
+    bins = clr.bins()[lo:hi]
     if phasing_track is not None:
+        view_df = None
+        if lo != 0 or hi != n_bins:
+            view_df = (
+                bins.groupby("chrom", observed=True, sort=False)
+                .agg(start=("start", "min"), end=("end", "max"))
+                .reset_index()
+            )
         phasing_track = align_track_with_cooler(
             phasing_track,
             clr,
@@ -638,10 +659,9 @@ def eigs_trans(
         phasing_track_values = None
 
     A = clr.matrix(balance=clr_weight_name)[lo:hi, lo:hi]
-    bins = clr.bins()[lo:hi]
     eigvals, eigvecs = trans_eig(
         A,
-        partition,
+        partition - lo,
         n_eigs=n_eigs,
         phasing_track=phasing_track_values,
         sort_metric=sort_metric,

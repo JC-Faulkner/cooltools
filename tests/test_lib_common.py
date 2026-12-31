@@ -177,12 +177,12 @@ def test_pool_decorator_with_thread_and_no_main_file():
         thread = Thread(target=stop.wait)
         thread.start()
         try:
-            assert multiprocess.get_start_method(allow_none=True) is None
+            initial = multiprocess.get_start_method(allow_none=True)
             result = run(2)
             assert [value for value, _ in result] == list(range(1, 6))
             assert all(pid != os.getpid() for _, pid in result)
             assert all(not os.path.exists(f"/proc/{pid}") for _, pid in result)
-            assert multiprocess.get_start_method(allow_none=True) is None
+            assert multiprocess.get_start_method(allow_none=True) == initial
             assert run(nproc=1) == [(value, os.getpid()) for value in range(1, 6)]
             assert run(2, lambda *args, **kwargs: ()) == []
         finally:
@@ -196,3 +196,17 @@ def test_pool_decorator_with_thread_and_no_main_file():
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("columns", [("region",), ("region1", "region2"), ("region1",)])
+def test_assign_view_auto_preserves_input(columns):
+    features = pd.DataFrame({"chrom": ["chr1"], "start": [1], "end": [3]})
+    if "region1" in columns:
+        features = pd.concat([features.add_suffix(s) for s in ("1", "2")], axis=1)
+    for name in columns:
+        features[name] = "original"
+    original = features.copy()
+    assigned = cooltools.lib.common.assign_view_auto(features, {"chr1": 10})
+    pd.testing.assert_frame_equal(features, original)
+    assert assigned.columns.is_unique
+    assert assigned["region"].tolist() == ["chr1"]

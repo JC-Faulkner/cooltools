@@ -5,7 +5,7 @@ build:
 	python setup.py build_ext --inplace
 
 install:
-	pip install -e .
+	python -m pip install -c requirements-bioframe.txt -e .
 
 test:
 	pytest

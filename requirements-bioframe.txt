@@ -1,0 +1,1 @@
+bioframe @ https://github.com/JC-Faulkner/bioframe/archive/3310b410d84dbcff52c0ccaa3b48980d3f97eb5dca813386ebf959444206acea.tar.gz#sha256=e6035a4abc7b79569ca10d4caf7cabcee23e65ba08b0af60a795ff331cd33816

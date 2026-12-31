@@ -1,3 +1,4 @@
+-c requirements-bioframe.txt
 -r requirements.txt
 pytest
 pytest-flake8

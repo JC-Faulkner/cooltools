@@ -57,7 +57,7 @@ eigensolver and its O(N²) storage remain.
 The compiled extension now builds with NumPy 2 headers and Cython 3.
 The runtime accepts NumPy `>=1.26,<3` and cooler `>=0.10.4,<0.13`.
 The cfizz integration checks use the same Linux x86-64 CPython 3.12 wheel
-with NumPy 1.26.4 and 2.5.2, cooler 0.12.1, pandas 3.0.6 and SciPy 1.17.1.
+with NumPy 1.26.4 and 2.5.5, cooler 0.12.1, pandas 3.0.6 and SciPy 1.17.1.
 An older wheel compiled against NumPy 1.x must be rebuilt for NumPy 2.
 
 Use the default isolated build and a C compiler. The constraints select the

@@ -36,7 +36,8 @@ The following are required before installing cooltools:
 
 * Python 3.9–3.12 (validated on CPython 3.12.15, Linux x86_64)
 * NumPy `>=1.26,<3` at runtime. Source builds use NumPy 2 headers, Cython 3 or later and a C compiler.
-* cooler `>=0.10.4,<0.13` (tested with 0.10.4 and 0.12.1)
+* cooler `>=0.10.4,<0.13`. Use 0.12.1 with NumPy 2.5.5. In cooler 0.10.4,
+  file creation triggers a NumPy deprecation warning that fails strict warning checks.
 
 ## Installation
 
@@ -84,6 +85,16 @@ Copy `wheelhouse` to the target and install from it in a fresh environment.
 ```bash
 python -m pip install --no-index --find-links wheelhouse 'cooltools==0.8.0'
 python -m pip check
+```
+
+When replacing an older 0.8.0 build in an environment with the required
+dependencies, reinstall the specific new wheel. pip may skip a wheel with the
+same version. Confirm that the CLI lists `--seed`.
+
+```bash
+python -m pip install --force-reinstall --no-deps wheelhouse/cooltools-0.8.0-*.whl
+python -m pip check
+cooltools eigs-trans --help
 ```
 
 For `--bigwig` output from `eigs-cis`, `eigs-trans`, `insulation`, `coverage`

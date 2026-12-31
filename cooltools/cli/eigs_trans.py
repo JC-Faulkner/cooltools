@@ -2,7 +2,6 @@ import pandas as pd
 import numpy as np
 import cooler
 from ..api import eigdecomp
-from ..lib.common import make_cooler_view
 
 import click
 from .util import TabularFilePath, sniff_for_header, write_bigwig
@@ -30,7 +29,7 @@ from . import cli
 @click.option(
     "--n-eigs",
     help="Number of eigenvectors to compute.",
-    type=int,
+    type=click.IntRange(min=1),
     default=3,
     show_default=True,
 )
@@ -42,7 +41,7 @@ from . import cli
 )
 @click.option(
     "--clr-weight-name",
-    help="Use balancing weight with this name. Using raw unbalanced data is not supported for saddles.",
+    help="Balancing weight column for trans contacts.",
     type=str,
     default="weight",
     show_default=True,
@@ -93,8 +92,9 @@ def eigs_trans(
     track-name.
 
     """
+    if view is not None:
+        raise click.BadParameter("Views are only supported by eigs-cis", param_hint="--view")
     clr = cooler.Cooler(cool_path)
-    cooler_view_df = make_cooler_view(clr)
 
     if phasing_track is not None:
 
@@ -150,15 +150,6 @@ def eigs_trans(
         )
         phasing_track = track_df
 
-    # TODO: implement view for eigs-trans instead of current "partition"
-    if view is None:
-        view_df = cooler_view_df
-    else:
-        raise NotImplementedError(
-            "views are not currently implemented for CLI eigs-trans"
-        )
-
-    # TODO: Add check that view_df has the same bins as track
     eigvals, eigvec_table = eigdecomp.eigs_trans(
         clr=clr,
         phasing_track=phasing_track,
