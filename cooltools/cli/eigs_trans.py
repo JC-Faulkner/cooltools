@@ -35,6 +35,12 @@ from . import cli
     show_default=True,
 )
 @click.option(
+    "--random-state",
+    "--seed",
+    type=click.IntRange(min=0),
+    help="Seed for sampling replacement cis contacts and initializing the eigensolver.",
+)
+@click.option(
     "--clr-weight-name",
     help="Use balancing weight with this name. Using raw unbalanced data is not supported for saddles.",
     type=str,
@@ -64,6 +70,7 @@ def eigs_trans(
     phasing_track,
     view,
     n_eigs,
+    random_state,
     clr_weight_name,
     verbose,
     out_prefix,
@@ -159,6 +166,7 @@ def eigs_trans(
         clr_weight_name=clr_weight_name,
         partition=None,
         sort_metric=None,
+        random_state=random_state,
     )
 
     eigvals.to_csv(out_prefix + ".trans" + ".lam.txt", sep="\t", index=False)

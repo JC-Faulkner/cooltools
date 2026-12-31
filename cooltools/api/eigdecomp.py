@@ -224,6 +224,29 @@ def _fake_cis(A, cismask):
     return A
 
 
+def _fake_cis_seeded(A, partition, rng):
+    """Fill valid cis pixels in place using a local random generator."""
+    invalid = np.abs(np.sum(A, axis=0)) <= 1e-10
+    valid_bins = np.flatnonzero(~invalid)
+    block_bounds = np.searchsorted(valid_bins, partition)
+
+    for start, stop in zip(block_bounds[:-1], block_bounds[1:]):
+        cis_bins = valid_bins[start:stop]
+        if not len(cis_bins) or len(cis_bins) == len(valid_bins):
+            continue
+        trans_bins = np.concatenate((valid_bins[:start], valid_bins[stop:]))
+        n_sources = len(trans_bins)
+
+        for offset, i in enumerate(cis_bins):
+            targets = cis_bins[offset:]
+            # Both endpoints share the same trans bins. Sample uniformly
+            # across the two endpoint/source sets without rejection.
+            draws = rng.integers(2 * n_sources, size=len(targets))
+            source_rows = np.where(draws < n_sources, i, targets)
+            values = A[source_rows, trans_bins[draws % n_sources]]
+            A[i, targets] = A[targets, i] = values
+
+
 def trans_eig(
     A,
     partition,
@@ -232,6 +255,7 @@ def trans_eig(
     perc_bottom=1,
     phasing_track=None,
     sort_metric=False,
+    random_state=None,
 ):
     """
     Compute compartmentalization eigenvectors on trans contact data
@@ -270,6 +294,9 @@ def trans_eig(
         translocations. In reality, however, sometimes it shows poor
         performance and may lead to reporting of non-informative eigenvectors.
         Off by default.
+    random_state : nonnegative int, optional
+        Seed for sampling replacement cis contacts and initializing the
+        eigensolver. None uses the default unseeded workflow.
 
 
     Returns
@@ -282,6 +309,18 @@ def trans_eig(
 
 
     """
+    sample_rng = solver_rng = None
+    if random_state is not None:
+        if (
+            isinstance(random_state, (bool, np.bool_))
+            or not isinstance(random_state, (int, np.integer))
+            or random_state < 0
+        ):
+            raise ValueError("random_state must be a nonnegative integer or None")
+        sample_seed, solver_seed = np.random.SeedSequence(int(random_state)).spawn(2)
+        sample_rng = np.random.default_rng(sample_seed)
+        solver_rng = np.random.default_rng(solver_seed)
+
     A = np.array(A)
     if A.shape[0] != A.shape[1]:
         raise ValueError("A is not symmetric")
@@ -318,16 +357,18 @@ def trans_eig(
     A[:, is_bad_bin] = 0
 
     # Fake cis and re-balance
-    A = _fake_cis(A, ~is_trans)
-    A = numutils.iterative_correction_symmetric(A)[0]
-    A = _fake_cis(A, ~is_trans)
-    A = numutils.iterative_correction_symmetric(A)[0]
+    for _ in range(2):
+        if sample_rng is None:
+            A = _fake_cis(A, ~is_trans)
+        else:
+            _fake_cis_seeded(A, partition, sample_rng)
+        A = numutils.iterative_correction_symmetric(A)[0]
 
     Abar = np.mean(A[is_valid])
     O = (A - Abar) / Abar
     O[is_bad_bin, :] = 0
     O[:, is_bad_bin] = 0
-    eigvecs, eigvals = numutils.get_eig(O, n_eigs, mask_zero_rows=True)
+    eigvecs, eigvals = numutils.get_eig(O, n_eigs, mask_zero_rows=True, rng=solver_rng)
 
     eigvecs /= np.sqrt(np.nansum(eigvecs ** 2, axis=1))[:, None]
     eigvecs *= np.sqrt(np.abs(eigvals))[:, None]
@@ -551,8 +592,15 @@ def eigs_trans(
     partition=None,
     clr_weight_name="weight",
     sort_metric=None,
+    *,
+    random_state=None,
     **kwargs,
 ):
+    """Compute trans eigenvectors from a balanced cooler.
+
+    Pass a nonnegative integer as ``random_state`` to seed replacement cis
+    contacts and the eigensolver. See ``trans_eig`` for the other options.
+    """
 
     try:
         _ = is_cooler_balanced(clr, clr_weight_name, raise_errors=True)
@@ -597,6 +645,7 @@ def eigs_trans(
         n_eigs=n_eigs,
         phasing_track=phasing_track_values,
         sort_metric=sort_metric,
+        random_state=random_state,
         **kwargs,
     )
 

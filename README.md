@@ -68,6 +68,17 @@ or `virtual4c`, install the optional writer with
 UCSC's `bedGraphToBigWig` executable on your PATH. Missing signal is left
 uncovered in the output track.
 
+To reproduce trans compartment estimates in the same environment, set a seed.
+
+```bash
+cooltools eigs-trans sample.cool --seed 42 -o sample
+```
+
+The CLI also accepts `--random-state 42`. In Python, use
+`cooltools.eigs_trans(clr, random_state=42)`. The seed controls both rounds
+of cis contact imputation and the iterative solver. Omitting it preserves the
+previous behavior. Use a phasing track to orient eigenvectors for A/B labels.
+
 For pandas 3 with Bioframe 0.8.0, the [optional Bioframe patch](compat/bioframe/README.md) fixes single-column grouping warnings from merge and cluster.
 
 To test an installed build, run from outside the checkout (replace `/path/to`

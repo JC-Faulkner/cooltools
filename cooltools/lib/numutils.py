@@ -1,4 +1,5 @@
 import warnings
+from inspect import signature
 from scipy.linalg import toeplitz
 import scipy.sparse.linalg
 import scipy.interpolate
@@ -427,7 +428,9 @@ def is_symmetric(mat):
     return maxDiff < stochastic_sd(mat) * 1e-7 + 1e-5
 
 
-def get_eig(mat, n=3, mask_zero_rows=False, subtract_mean=False, divide_by_mean=False):
+def get_eig(
+    mat, n=3, mask_zero_rows=False, subtract_mean=False, divide_by_mean=False, *, rng=None
+):
     """Perform an eigenvector decomposition.
 
     Parameters
@@ -448,6 +451,10 @@ def get_eig(mat, n=3, mask_zero_rows=False, subtract_mean=False, divide_by_mean=
 
     divide_by_mean : bool
         If True, divide the matrix by its mean.
+
+    rng : numpy.random.Generator, optional
+        Generator for the solver's starting vector and, on SciPy versions
+        that accept a generator, its internal random vectors.
 
     Returns
     -------
@@ -488,6 +495,7 @@ def get_eig(mat, n=3, mask_zero_rows=False, subtract_mean=False, divide_by_mean=
             mask_zero_rows=False,
             subtract_mean=subtract_mean,
             divide_by_mean=divide_by_mean,
+            rng=rng,
         )
         eigvecs = np.full((n, n_rows), np.nan)
         for i in range(n):
@@ -512,11 +520,18 @@ def get_eig(mat, n=3, mask_zero_rows=False, subtract_mean=False, divide_by_mean=
         if symmetric:
             # adjust requested number of eigvals for "eigsh"
             _n = n if n < n_rows else (n_rows - 1)
-            _eigvals, _eigvecs = scipy.sparse.linalg.eigsh(mat, _n)
+            solver = scipy.sparse.linalg.eigsh
         else:
             # adjust requested number of eigvals for "eigs"
             _n = n if n < (n_rows - 1) else (n_rows - 2)
-            _eigvals, _eigvecs = scipy.sparse.linalg.eigs(mat, _n)
+            solver = scipy.sparse.linalg.eigs
+
+        solver_kwargs = {}
+        if rng is not None:
+            solver_kwargs["v0"] = rng.standard_normal(n_rows)
+            if "rng" in signature(solver).parameters:
+                solver_kwargs["rng"] = rng
+        _eigvals, _eigvecs = solver(mat, _n, **solver_kwargs)
 
         # reorder according to eigvals and copy into output arrays
         order = np.argsort(-np.abs(_eigvals))
