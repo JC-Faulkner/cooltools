@@ -12,6 +12,10 @@ ctypedef unsigned int uint
 ctypedef unsigned short ushort
 ctypedef unsigned char uchar
 
+ctypedef fused bin_id_t:
+    np.int32_t
+    np.int64_t
+
 cdef extern from "stdlib.h":
     long c_libc_random "random"()
     double c_libc_drandom "drand48"()
@@ -66,21 +70,25 @@ def logbins(lo, hi, ratio=0, N=0, version=2):
 def observed_over_expected(matrix, mask=None):
     "Calculates observedOverExpected of any contact map, over regions where mask==1"
 
-    cdef int N = matrix.shape[0]
+    if np.ndim(matrix) != 2 or matrix.shape[0] != matrix.shape[1] or not matrix.shape[0]:
+        raise ValueError("Expected a nonempty square contact matrix")
+    cdef Py_ssize_t N = matrix.shape[0]
 
     cdef np.ndarray[np.double_t, ndim = 2] data = np.array(
         matrix, dtype = np.double, order = "C")
     cdef np.ndarray[np.double_t, ndim = 2] datamask
     cdef bool has_mask = mask is not None
     if has_mask:
-        datamask = np.array(mask==1, dtype = np.double, order = "C")
+        if np.shape(mask) != (N, N):
+            raise ValueError("Pixel mask must match the contact matrix")
+        datamask = np.array(np.asarray(mask) == 1, dtype=np.double, order="C")
 
     cdef i, j, offset, lo, hi, n_pixels
     cdef double sum_pixels, mean_pixel
     n_pixels = 0
     sum_pixels = 0
 
-    bins = [0] + list(logbins(1, N, 1.03))
+    bins = [0, 1] if N == 1 else [0] + list(logbins(1, N, 1.03))
     cdef int n_bins = len(bins)
     for lo, hi in zip(bins[:n_bins-1], bins[1:]):
         sum_pixels = 0
@@ -90,7 +98,8 @@ def observed_over_expected(matrix, mask=None):
                 if not has_mask or datamask[offset+j, j]==1:
                     sum_pixels += data[offset+j, j]
                     n_pixels += 1
-        #print start, end, count
+        if not n_pixels:
+            continue
         mean_pixel = sum_pixels / n_pixels
         if mean_pixel != 0:
             for offset in range(lo, hi):
@@ -118,9 +127,10 @@ def iterative_correction_symmetric(
     x : np.ndarray
         A symmetric matrix to correct.
     max_iter : int
-        The maximal number of iterations to take.
+        Maximum iteration count. Zero returns an unchanged copy and unit biases.
     ignore_diags : int
-        The number of diagonals to ignore during iterative correction.
+        Exclude this many diagonals from the sums used for balancing.
+        These entries remain in the returned matrix.
     tolerance : float
         If less or equal to zero, will perform max_iter iterations.
 
@@ -134,33 +144,48 @@ def iterative_correction_symmetric(
         A tuple that reports convergence
         status and used number of iterations
     """
-    cdef int N = len(x)
-
-    x = np.array(x, np.double, order = 'C')
+    x = np.array(x, dtype=np.double, order="C", copy=True)
+    if x.ndim != 2 or x.shape[0] != x.shape[1] or not x.shape[0]:
+        raise ValueError("Expected a nonempty square contact matrix")
+    cdef Py_ssize_t N = x.shape[0]
+    if max_iter < 0 or not np.isfinite(max_iter) or int(max_iter) != max_iter:
+        raise ValueError("max_iter must be a nonnegative integer")
+    if ignore_diags < 0 or ignore_diags >= N or int(ignore_diags) != ignore_diags:
+        raise ValueError("ignore_diags must be an integer between 0 and N-1")
     cdef np.ndarray[np.double_t, ndim = 2] _x = x
     cdef np.ndarray[np.double_t, ndim = 1] s
-    cdef np.ndarray[np.double_t, ndim = 1] s0
+    cdef Py_ssize_t excluded = int(ignore_diags)
+    cdef double row_sum
     cdef np.ndarray[np.double_t, ndim = 1] totalBias = np.ones(N, np.double)
 
-    cdef int i, j, iternum
+    cdef Py_ssize_t i, j, iternum = 0
+    cdef Py_ssize_t steps = int(max_iter)
     cdef bool converged = False
+    if steps == 0:
+        return x, totalBias, (False, 0)
 
-    for iternum in range(max_iter):
-        s0 = np.sum(_x, axis = 1)
+    for iternum in range(steps):
+        if excluded == 0:
+            s = np.sum(_x, axis=1)
+        else:
+            # Summing then subtracting a dominant diagonal loses small contacts.
+            s = np.empty(N, dtype=np.double)
+            for i in range(N):
+                row_sum = 0.0
+                for j in range(i - excluded + 1):
+                    row_sum += _x[i, j]
+                for j in range(i + excluded, N):
+                    row_sum += _x[i, j]
+                s[i] = row_sum
 
-        mask = (s0 == 0)
-
-        s = s0.copy()
-        for diag_idx in range(ignore_diags):   #excluding the diagonal
-            if diag_idx == 0:
-                s -= np.diagonal(_x)
-            else:
-                dia = np.array(np.diagonal(_x, diag_idx))
-                s[diag_idx:] = s[diag_idx:] - dia
-                s[:len(s) - diag_idx] = s[:len(s) - diag_idx] - dia
-
-        s = s / np.mean(s[s0 != 0])
-        s[s0==0] = 1
+        valid = s != 0
+        if not valid.any():
+            raise ValueError("No nonzero contacts for correction")
+        scale = np.mean(s[valid])
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("Correction requires a positive finite mean contact sum")
+        s = s / scale
+        s[~valid] = 1
         s -= 1
         s *= 0.8
         s += 1
@@ -174,10 +199,10 @@ def iterative_correction_symmetric(
             converged=True
             break
 
-    corr = totalBias[s0!=0].mean()  #mean correction factor
+    corr = totalBias[valid].mean()
     x  = x * corr * corr #renormalizing everything
     totalBias /= corr
-    report = (converged, iternum)
+    report = (converged, iternum + 1)
 
     return x, totalBias, report
 
@@ -237,14 +262,14 @@ def fake_cis(
 @cython.nonecheck(False)
 @cython.cdivision(True)
 def _matvec_sparse_symmetric(
-        np.ndarray[np.double_t, ndim=1] y,
-        np.ndarray[np.int32_t, ndim=1] bin1,
-        np.ndarray[np.int32_t, ndim=1] bin2,
-        np.ndarray[np.double_t, ndim=1] values,
-        np.ndarray[np.double_t, ndim=1] x):
+        np.ndarray[np.double_t, ndim=1] y not None,
+        np.ndarray[bin_id_t, ndim=1] bin1 not None,
+        np.ndarray[bin_id_t, ndim=1] bin2 not None,
+        np.ndarray[np.double_t, ndim=1] values not None,
+        np.ndarray[np.double_t, ndim=1] x not None,
+        bint symmetric_upper=True):
     """
-    Perform matrix vector product A * x for a sparse real
-    symmetric matrix A.
+    Multiply a chunk of upper-triangle or square Cooler pixels by x.
 
     bin1, bin2 : 1D array
         sparse representation of A
@@ -254,42 +279,54 @@ def _matvec_sparse_symmetric(
         output vector (values are added to this)
 
     """
-    cdef int n = bin1.shape[0]
-    cdef int ptr, i, j
+    cdef Py_ssize_t n = bin1.shape[0], size = x.shape[0]
+    cdef Py_ssize_t ptr, i, j
     cdef double Aij
-
+    if bin2.shape[0] != n or values.shape[0] != n or y.shape[0] != size:
+        raise ValueError("Inconsistent pixel or vector lengths")
     for ptr in range(n):
         i, j, Aij = bin1[ptr], bin2[ptr], values[ptr]
-        y[i] += (Aij * x[j])
-        if j > i:
-            y[j] += (Aij * x[i])
+        if i < 0 or i >= size or j < 0 or j >= size:
+            raise ValueError("Pixel bin index outside the matrix")
+        y[i] += Aij * x[j]
+        if symmetric_upper and j > i:
+            y[j] += Aij * x[i]
 
 
-def _matvec_product(x, chunk):
+def _matvec_product(x, symmetric_upper, chunk):
     pixels = chunk['pixels']
     i = pixels['bin1_id']
     j = pixels['bin2_id']
     v = pixels['count'].astype(float)
     y = np.zeros(len(chunk['bins']['chrom']))
-    _matvec_sparse_symmetric(y, i, j, v, x)
+    _matvec_sparse_symmetric(y, i, j, v, x, symmetric_upper)
     return y
 
 
 class MatVec(object):
+    """Multiply a vector on the selected bins by the unbalanced Cooler matrix."""
+
     def __init__(self, clr, chunksize, map):
+        if not isinstance(chunksize, (int, np.integer)) or chunksize < 1:
+            raise ValueError("chunksize must be a positive integer")
         self.clr = clr
         self.chunksize = chunksize
         self.map = map
 
     def __call__(self, x, mask):
-        n = len(mask)
+        n = len(self.clr.bins())
+        mask = np.asarray(mask)
+        if mask.shape != (n,) or mask.dtype.kind != "b":
+            raise ValueError("Expected a boolean mask covering all cooler bins")
+        if np.shape(x) != (np.count_nonzero(mask),):
+            raise ValueError("Expected one vector entry per selected bin")
 
         x_full = np.zeros(n)
         x_full[mask] = x
 
         y_full = (
             split(self.clr, map=self.map, chunksize=self.chunksize)
-            .pipe(_matvec_product, x_full)
+            .pipe(_matvec_product, x_full, self.clr.storage_mode == "symmetric-upper")
             .reduce(add, np.zeros(n))
         )
         y = y_full[mask]

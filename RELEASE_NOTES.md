@@ -14,6 +14,12 @@ project is a separate distribution channel.
 - Custom trans partitions use absolute Cooler bin offsets. Track coverage
   checks use the selected regions.
 - Pileup keeps existing region columns in the caller's input table.
+- MatVec handles 32- and 64-bit bin IDs and respects both Cooler storage modes.
+  Matrix kernels validate dimensions and masks before indexing.
+- Iterative correction reports completed iterations. Zero steps return an
+  unchanged copy with unit biases. Empty or unsupported inputs raise an error.
+  Cython balancing skips rows left without contacts after diagonal exclusion.
+- Build requirements are declared in pyproject.toml.
 
 ## Maintenance update (2026-12-29)
 

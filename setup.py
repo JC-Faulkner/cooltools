@@ -51,12 +51,6 @@ def get_requirements(path):
     ]
 
 
-setup_requires = [
-    "cython>=3",
-    "numpy>=2,<3",
-]
-
-
 install_requires = get_requirements("requirements.txt")
 
 
@@ -94,7 +88,6 @@ setup(
     packages=packages,
     ext_modules=cythonize(extensions),
     include_dirs=[np.get_include()],
-    setup_requires=setup_requires,
     install_requires=install_requires,
     entry_points={
         "console_scripts": [

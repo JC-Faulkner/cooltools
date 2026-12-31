@@ -562,7 +562,7 @@ def _logbins_numba(lo, hi, ratio=0, N=0, prepend_zero=False):
     if ratio != 0:
         if N != 0:
             raise ValueError("Please specify N or ratio")
-        N = np.log(hi / lo) / np.log(ratio)
+        N = max(2, int(np.log(hi / lo) / np.log(ratio)))
     elif N == 0:
         raise ValueError("Please specify N or ratio")
     data10 = 10 ** np.linspace(np.log10(lo), np.log10(hi), int(N))
@@ -609,21 +609,26 @@ def observed_over_expected(
         The total number of valid pixels in each distance bin.
 
     """
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or not matrix.shape[0]:
+        raise ValueError("Expected a nonempty square contact matrix")
+    if not np.isfinite(dist_bin_edge_ratio) or dist_bin_edge_ratio <= 1:
+        raise ValueError("Distance bin edge ratio must be finite and greater than one")
     N = matrix.shape[0]
-
-    mask2d = np.empty(shape=(0, 0), dtype=np.bool_)
+    mask2d = np.empty((0, 0), dtype=np.bool_)
     if mask.ndim == 1:
-        if mask.size > 0:
-            mask2d = mask.reshape((1, -1)) * mask.reshape((-1, 1))
+        if mask.size:
+            if mask.size != N:
+                raise ValueError("Bin mask length must match the contact matrix")
+            good = np.ascontiguousarray(mask).reshape((1, N)) != 0
+            mask2d = good & good.T
     elif mask.ndim == 2:
-        # Numba expects mask to be a 1d array, so we need to hint
-        # that it is now a 2d array
-        mask2d = mask.reshape((int(np.sqrt(mask.size)), int(np.sqrt(mask.size))))
+        if mask.shape != matrix.shape:
+            raise ValueError("Pixel mask must match the contact matrix")
+        mask2d = np.ascontiguousarray(mask).reshape((N, N)) != 0
     else:
         raise ValueError("The mask must be either 1D or 2D.")
 
-    data = np.copy(matrix).astype(np.float64)
-
+    data = matrix.astype(np.float64)
     has_mask = mask2d.size > 0
     dist_bins = _logbins_numba(1, N, dist_bin_edge_ratio)
     dist_bins = np.concatenate((np.array([0]), dist_bins))
@@ -663,6 +668,16 @@ def observed_over_expected(
     return data, dist_bins, sum_pixels_arr, n_pixels_arr
 
 
+@numba.njit
+def _correction_scale(sums, zero):
+    if np.all(zero):
+        raise ValueError("No nonzero contacts for correction")
+    scale = np.mean(sums[~zero])
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("Correction requires a positive finite mean contact sum")
+    return scale
+
+
 @numba.jit(nopython=True)
 def iterative_correction_symmetric(
     x, max_iter=1000, ignore_diags=0, tol=1e-5, verbose=False
@@ -676,7 +691,7 @@ def iterative_correction_symmetric(
     x : np.ndarray
         A symmetric matrix to correct.
     max_iter : int
-        The maximal number of iterations to take.
+        Maximum iteration count. Zero returns an unchanged copy and unit biases.
     ignore_diags : int
         The number of diagonals to ignore during iterative correction.
     tol : float
@@ -692,26 +707,27 @@ def iterative_correction_symmetric(
         A tuple that reports convergence
         status and used number of iterations
     """
+    if x.ndim != 2 or x.shape[0] != x.shape[1] or not x.shape[0]:
+        raise ValueError("Expected a nonempty square contact matrix")
     N = len(x)
-
+    if max_iter < 0 or not np.isfinite(max_iter) or int(max_iter) != max_iter:
+        raise ValueError("max_iter must be a nonnegative integer")
+    if ignore_diags < 0 or ignore_diags >= N or int(ignore_diags) != ignore_diags:
+        raise ValueError("ignore_diags must be an integer between 0 and N-1")
     _x = x.astype(np.float64)
-    if ignore_diags > 0:
-        for d in range(0, ignore_diags):
-            for j in range(0, N - d):
-                _x[j, j + d] = 0
-                _x[j + d, j] = 0
     totalBias = np.ones(N, np.double)
+    if max_iter == 0:
+        return _x, totalBias, (False, 0)
+    for d in range(int(ignore_diags)):
+        for j in range(N - d):
+            _x[j, j + d] = 0
+            _x[j + d, j] = 0
 
     converged = False
-
-    iternum = 0
-    mask = np.sum(_x, axis=1) == 0
-    for iternum in range(max_iter):
+    for iternum in range(int(max_iter)):
         s = np.sum(_x, axis=1)
-
         mask = s == 0
-
-        s = s / np.mean(s[~mask])
+        s = s / _correction_scale(s, mask)
         s[mask] = 1
         s -= 1
         s *= 0.8
@@ -733,7 +749,7 @@ def iterative_correction_symmetric(
     corr = totalBias[~mask].mean()  # mean correction factor
     _x = _x * corr * corr  # renormalizing everything
     totalBias /= corr
-    report = (converged, iternum)
+    report = (converged, iternum + 1)
 
     return _x, totalBias, report
 
@@ -747,9 +763,7 @@ def iterative_correction_asymmetric(x, max_iter=1000, tol=1e-5, verbose=False):
     x : np.ndarray
         An asymmetric matrix to correct.
     max_iter : int
-        The maximal number of iterations to take.
-    ignore_diags : int
-        The number of diagonals to ignore during iterative correction.
+        Maximum iteration count. Zero returns an unchanged copy and unit biases.
     tol : float
         If less or equal to zero, will perform max_iter iterations.
 
@@ -765,18 +779,22 @@ def iterative_correction_asymmetric(x, max_iter=1000, tol=1e-5, verbose=False):
         A tuple that reports convergence
         status and used number of iterations
     """
+    if x.ndim != 2 or not x.size:
+        raise ValueError("Expected a nonempty contact matrix")
+    if max_iter < 0 or not np.isfinite(max_iter) or int(max_iter) != max_iter:
+        raise ValueError("max_iter must be a nonnegative integer")
     N2, N = x.shape
     _x = x.astype(np.float64)
     totalBias = np.ones(N, np.double)
     totalBias2 = np.ones(N2, np.double)
-    iternum = 0
-    mask = np.sum(_x, axis=0) == 0
-    mask2 = np.sum(_x, axis=1) == 0
+    if max_iter == 0:
+        return _x, totalBias, totalBias2, (False, 0)
 
-    for iternum in range(max_iter):
+    converged = False
+    for iternum in range(int(max_iter)):
         s = np.sum(_x, axis=0)
         mask = s == 0
-        s = s / np.mean(s[~mask])
+        s = s / _correction_scale(s, mask)
         s[mask] = 1.0
         s -= 1.0
         s *= 0.8
@@ -785,7 +803,7 @@ def iterative_correction_asymmetric(x, max_iter=1000, tol=1e-5, verbose=False):
 
         s2 = np.sum(_x, axis=1)
         mask2 = s2 == 0
-        s2 = s2 / np.mean(s2[~mask2])
+        s2 = s2 / _correction_scale(s2, mask2)
         s2[mask2] = 1.0
         s2 -= 1.0
         s2 *= 0.8
@@ -812,7 +830,7 @@ def iterative_correction_asymmetric(x, max_iter=1000, tol=1e-5, verbose=False):
     _x = _x * corr * corr2  # renormalizing everything
     totalBias /= corr
     totalBias2 /= corr2
-    report = (converged, iternum)
+    report = (converged, iternum + 1)
 
     return _x, totalBias, totalBias2, report
 
